@@ -87,3 +87,11 @@ Implemented complete professional Android-first responsive frontend replacing th
 - LEDGR-004: Transaction filter maps kind labels to payment method params
 - Live dictation not yet tested on a supported device
 - Browser recovery (P8-T01) not yet implemented
+
+## 2026-11-29 — P4-T03 voice intelligence and financial processing
+
+Added a workspace-scoped catalog with multilingual product aliases, regional quantity normalization, and immutable product snapshots committed with the existing journal. Alembic revision 0002 adds the catalog and snapshots without modifying existing transactions or drafts. New demo workspaces seed Sugar and Rice.
+
+Added draft restatements, short clarification answers, exact spoken cancellation, read-only business questions and localized speech responses. Existing confirmation requests and idempotent replay remain compatible. Fixed a stock-question phrase that originally fell through to the generic inquiry response. No frontend or dependency changes.
+
+All 21 backend tests passed, including upgrade of a pending legacy draft and rollback of a product-linked sale. The isolated Docker smoke passed startup, product sale, speech response, replay and product ranking. Antigravity's integration steps are in docs/API_REFERENCE.md. Live dictation and stock tracking remain pending.

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Request, Response
 from pydantic import Field
 from sqlalchemy import delete, insert, select
 
+from .catalog import seed_demo_products
 from .common import COOKIE, Input, Problem, digest, identity, normalized, now, uid
 from .database import write
 from .schema import aliases, businesses, customers, members, sessions, users
@@ -112,6 +113,7 @@ def demo(request: Request, response: Response, data: Input | None = None):
                  display_name=name, normalized_name=normalized(name), created_at=now())
             for name in ("రమేష్ అన్న", "రమేష్", "रमेश", "Ramesh anna")
         ])
+        seed_demo_products(connection, business["id"])
         return open_session(connection, request, response, business, None)
 
 

@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from sqlalchemy import case, func, insert, select
 
 from .common import Problem, now, scoped, timestamp, uid
+from .product_schema import products, transaction_products
 from .schema import MAX_PAISE, audit, customers, ledger, payments, transactions
 
 RECEIVABLE = "CUSTOMER_RECEIVABLE"
@@ -59,6 +60,11 @@ def post_confirmed(connection, business_id, actor_id, draft_id, payload):
     lines = balanced_entries(intent, total, cash, upi, credit, customer_id)
     if customer_id:
         scoped(connection, customers, business_id, customer_id)
+    product = payload.get("product")
+    if product:
+        current = scoped(connection, products, business_id, product["id"])
+        if intent != "sale" or product["unit"] != current["unit"]:
+            raise Problem(422, "invalid_product", "Review the product and its quantity.")
     if intent == "repayment" and total > balance(connection, business_id, customer_id):
         raise Problem(409, "insufficient_receivable", "Repayment exceeds the customer's outstanding balance.")
 
@@ -67,6 +73,11 @@ def post_confirmed(connection, business_id, actor_id, draft_id, payload):
                   kind=intent, total_paise=total, credit_paise=credit, currency="INR",
                   occurred_at=created, created_at=created)
     connection.execute(insert(transactions).values(**record))
+    if product:
+        connection.execute(insert(transaction_products).values(
+            transaction_id=transaction_id, business_id=business_id, product_id=product["id"],
+            display_name=product["display_name"], unit=product["unit"], quantity=product["quantity"],
+        ))
     direction = "out" if intent == "expense" else "in"
     for method, amount in (("cash", cash), ("upi", upi)):
         if amount:
@@ -93,8 +104,16 @@ def receipt(connection, record):
         payments.c.method, payments.c.amount_paise, payments.c.direction, payments.c.verification_status,
     ).where(payments.c.business_id == record["business_id"],
             payments.c.transaction_id == record["id"]).order_by(payments.c.method)).mappings()
-    return {
+    result = {
         "transaction_id": record["id"], "customer_id": record["customer_id"], "kind": record["kind"],
         "total_paise": record["total_paise"], "credit_paise": record["credit_paise"],
         "occurred_at": timestamp(record["occurred_at"]), "payments": [dict(row) for row in rows],
     }
+    product = connection.execute(select(
+        transaction_products.c.product_id.label("id"), transaction_products.c.display_name,
+        transaction_products.c.unit, transaction_products.c.quantity,
+    ).where(transaction_products.c.business_id == record["business_id"],
+            transaction_products.c.transaction_id == record["id"])).mappings().one_or_none()
+    if product:
+        result["product"] = dict(product)
+    return result

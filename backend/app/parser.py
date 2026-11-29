@@ -5,7 +5,8 @@ import unicodedata
 from sqlalchemy import select
 
 from .accounting import balanced_entries, balance
-from .common import Problem, normalized
+from .catalog import extract_quantity, match_names, match_products
+from .common import Problem, normalized, scoped
 from .schema import MAX_PAISE, aliases, customers
 
 FIELDS = ("total", "cash", "upi", "credit")
@@ -15,11 +16,16 @@ LABELS = {
     "upi": ("upi", "यूपीआई", "యూపీఐ", "యుపిఐ"),
     "credit": ("credit", "udhaar", "udhar", "ఉధార్", "ఉదార్", "అరువు", "ఉధార", "उधार", "बाकी", "बकाया"),
 }
-REMAINDER = ("rest", "remaining", "remainder", "balance on credit", "మిగతాది", "మిగతా", "बाकी का", "शेष")
+REMAINDER = ("rest", "remaining", "remainder", "balance on credit", "మిగతాది", "మిగతా", "बाकी का", "बाकी उधार", "शेष")
 REPAYMENT = ("repayment", "repay", "paid back", "old balance", "old dues", "settled",
              "పాత బాకీ", "తిరిగి ఇచ్చాడు", "పాత అప్పు", "चुकाया", "पुराना उधार", "पुराना बकाया")
 EXPENSE = ("expense", "rent", "खर्च", "किराया", "ఖర్చు", "అద్దె")
 SALE = LABELS["total"] + ("sold to", "record sale", "అమ్మాను", "అమ్మకం", "बिक्री", "बेची")
+PRODUCT_TERMS = ("product", "item", "ఉత్పత్తి", "వస్తువు", "उत्पाद", "सामान")
+CANCELLATIONS = frozenset(map(normalized, (
+    "cancel", "cancel draft", "discard draft", "cancel transaction",
+    "రద్దు", "రద్దు చేయి", "క్యాన్సల్ చెయ్యి", "रद्द करो", "ड्राफ्ट रद्द करो", "कैंसल करो",
+)))
 APPROVALS = frozenset(map(normalized, (
     "confirm", "yes", "yes confirm", "save", "save it", "approve",
     "సరే", "save చెయ్యి", "save చేయి", "సేవ్ చెయ్యి", "సేవ్ చేయి", "అవును",
@@ -29,6 +35,7 @@ MONEY = re.compile(r"(?<![\w.])[-+−]?\s*(?:₹\s*|(?:inr|rs)\.?\s+)?(\d+(?:,\d
 NEGATED = re.compile(r"\b(?:not|instead of)\b|కాదు|नहीं")
 GROUPING = re.compile(r"(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3})")
 APPROXIMATE = ("approximately", "about", "around", "maybe", "लगभग", "దాదాపు")
+FOREIGN_CURRENCY = re.compile(r"[$€£¥]|\b(?:usd|eur|gbp|dollars?|euros?|pounds?|yen)\b")
 
 
 def decimal_text(transcript):
@@ -65,7 +72,11 @@ def edge_label(text, *, leading):
 
 
 def allocation(text, intent):
+    if FOREIGN_CURRENCY.search(text):
+        return {}, "Use an INR amount."
     found = list(MONEY.finditer(text))
+    if re.search(r"\d", MONEY.sub(" ", text)):
+        return {}, "Use one unambiguous numeric amount for each payment field."
     # Reject ranges, alternatives, quantities and partially matched decimal spellings.
     for first, second in zip(found, found[1:]):
         separator = text[first.end():second.start()]
@@ -113,21 +124,12 @@ def allocation(text, intent):
 
 
 def customer_matches(connection, business_id, transcript):
-    name = normalized(transcript)
     records = connection.execute(select(customers.c.id, customers.c.display_name, customers.c.normalized_name)
                                  .where(customers.c.business_id == business_id)).all()
     alias_rows = connection.execute(select(aliases.c.customer_id, aliases.c.normalized_name)
                                     .where(aliases.c.business_id == business_id)).all()
     names = {record.id: record.display_name for record in records}
-    spans = []
-    for customer_id, label in [(row.id, row.normalized_name) for row in records] + list(alias_rows):
-        for match in re.finditer(r"(?<!\S)" + re.escape(label) + r"(?!\S)", name):
-            spans.append((match.start(), match.end(), customer_id))
-    # A full alias suppresses only a shorter overlapping name, never a separate mention.
-    selected = {customer_id for start, end, customer_id in spans if not any(
-        other_start <= start and end <= other_end and (other_start, other_end) != (start, end)
-        for other_start, other_end, _ in spans
-    )}
+    selected = match_names(transcript, [(row.id, row.normalized_name) for row in records] + list(alias_rows))
     return [{"id": customer_id, "display_name": names[customer_id]} for customer_id in sorted(selected)]
 
 
@@ -154,22 +156,39 @@ def parse_new(connection, business_id, transcript):
     if not intent:
         return {"kind": "inquiry", "intent": "unsupported",
                 "message": "Say whether this is a sale, repayment or expense."}
-    amounts, issue = allocation(text, intent)
+    quantity, money_text, quantity_issue = extract_quantity(text) if intent == "sale" else (None, text, False)
+    amounts, issue = allocation(money_text, intent)
     if NEGATED.search(text) or has(words, ("cancel", "don t", "do not", "मत", "వద్దు")):
         issue = "Restate the transaction without alternatives or negation."
     if has(words, APPROXIMATE):
         issue = "Specify one exact amount for each field."
-    if has(words, REPAYMENT) and has(words, EXPENSE + ("sale", "sold", "అమ్మాను", "बिक्री")):
+    strong_intents = (REPAYMENT, EXPENSE, ("sale", "sold", "అమ్మాను", "అమ్మకం", "बिक्री", "बेची", "बेचा"))
+    if sum(has(words, vocabulary) for vocabulary in strong_intents) > 1:
         issue = "Start a separate draft for each transaction."
+    remainder = intent == "sale" and has(words, LABELS["credit"]) and has(words, REMAINDER)
+    if remainder and "credit" in amounts:
+        issue = "Choose either an exact credit amount or the remaining balance."
     matches = customer_matches(connection, business_id, text)
+    product_matches = match_products(connection, business_id, text) if intent == "sale" else []
+    product = product_matches[0] if len(product_matches) == 1 else None
+    suggested_methods = [field for field in FIELDS[1:] if has(words, LABELS[field])
+                         and (intent == "sale" or field != "credit")]
     # An explicitly named customer must be resolved, even for a fully paid sale.
     explicit = re.search(r"(?:^|\s)(?:customer|sold to|గ్రాహకుడు|ग्राहक)\s+([^,;₹]+)", text)
     return {
         "intent": intent, "amounts": amounts, "amount_issue": issue,
-        "remainder": intent == "sale" and has(words, LABELS["credit"]) and has(words, REMAINDER),
+        "remainder": remainder and "credit" not in amounts,
         "customer_id": matches[0]["id"] if len(matches) == 1 else None,
         "candidates": matches if len(matches) > 1 else [],
         "customer_needed": bool(explicit),
+        "product": product,
+        "product_candidates": product_matches if len(product_matches) > 1 else [],
+        "product_needed": bool(product_matches or quantity or quantity_issue or has(words, PRODUCT_TERMS))
+        and intent == "sale",
+        "quantity": quantity,
+        "quantity_issue": quantity_issue,
+        "method_hint": suggested_methods[0] if len(suggested_methods) == 1 else None,
+        "single_tender": len(list(MONEY.finditer(money_text))) == 1 and len(amounts) == 2,
     }
 
 
@@ -182,6 +201,16 @@ def correction(connection, business_id, payload, transcript):
     matches = customer_matches(connection, business_id, text)
     values = list(MONEY.finditer(text))
     opposed = has(words, APPROXIMATE + ("cancel", "don t", "do not", "मत", "వద్దు"))
+    if payload["intent"] == "sale" and not (opposed or NEGATED.search(text)):
+        quantity, rest, quantity_issue = extract_quantity(text)
+        if (quantity or quantity_issue) and not MONEY.search(rest):
+            products = match_products(connection, business_id, rest)
+            revised = select_product(payload, products) if products or has(words, PRODUCT_TERMS) else payload
+            return {**revised, "quantity": quantity, "quantity_issue": quantity_issue, "product_needed": True}
+        if not values and (payload.get("product_needed") or has(words, PRODUCT_TERMS)):
+            products = match_products(connection, business_id, text)
+            if products or has(words, PRODUCT_TERMS):
+                return select_product(payload, products)
     if matches and not values and not (opposed or NEGATED.search(text)):
         return {**payload, "customer_id": matches[0]["id"] if len(matches) == 1 else None,
                 "candidates": matches if len(matches) > 1 else []}
@@ -189,11 +218,12 @@ def correction(connection, business_id, payload, transcript):
         return {**payload, "customer_id": None, "customer_needed": True, "candidates": []}
     fields = [field for field in FIELDS if has(words, LABELS[field])]
     if (not values and not (opposed or NEGATED.search(text)) and len(fields) == 1
-            and fields[0] in ("cash", "upi") and payload["intent"] != "sale"):
+            and fields[0] in ("cash", "upi", "credit")
+            and (payload["intent"] == "sale" or fields[0] != "credit")):
         total = amounts.get("total")
-        if total is not None and not payload["amount_issue"]:
-            return {**payload, "turn_issue": None,
-                    "amounts": {**amounts, "cash": 0, "upi": 0, fields[0]: total}}
+        if (total is not None and not payload["amount_issue"] and
+                not any(amounts.get(field) for field in FIELDS[1:]) and not payload["remainder"]):
+            return {**payload, "turn_issue": None, "single_tender": True, "amounts": {"total": total, fields[0]: total}}
     if NEGATED.search(text):
         # A comma after negation distinguishes "old, rejected; new" from
         # "new, not old". Ask for one value when the syntax is unclear.
@@ -204,6 +234,11 @@ def correction(connection, business_id, payload, transcript):
             values = []
     if opposed:
         values = []
+    if FOREIGN_CURRENCY.search(text) or re.search(r"\d", MONEY.sub(" ", text)):
+        values = []
+    missing_total = not amounts and payload["amount_issue"] == "Specify the amount using digits."
+    if missing_total and len(values) == 1 and (not fields or fields == ["total"]):
+        fields = ["total"]
     if len(fields) == len(values) == 1:
         try:
             amount = money_value(values[0])
@@ -211,18 +246,32 @@ def correction(connection, business_id, payload, transcript):
             pass
         else:
             field = fields[0]
-            if payload["amount_issue"]:
-                raise Problem(422, "restate_transaction", "Start a new draft with one exact amount per field.")
+            if payload["amount_issue"] and not missing_total:
+                raise Problem(422, "restate_transaction", "Restate the complete transaction.")
             if field == "total" or not amounts:
+                if missing_total and payload.get("method_hint") and not payload["remainder"]:
+                    amounts[payload["method_hint"]] = amount
+                elif payload.get("single_tender") and field == "total":
+                    for method in FIELDS[1:]:
+                        if amounts.get(method) == amounts.get("total"):
+                            amounts[method] = amount
+                            break
                 amounts[field] = amount
             elif field in {"cash", "upi"} and payload["intent"] != "sale":
                 amounts.update(cash=0, upi=0)
                 amounts[field] = amount
             else:
                 amounts[field] = amount
-            return {**payload, "amounts": amounts, "turn_issue": None,
+            return {**payload, "amounts": amounts, "turn_issue": None, "amount_issue": None,
+                    "single_tender": field == "total" and (payload.get("single_tender") or missing_total
+                                                          and len(amounts) == 2),
                     "remainder": payload["remainder"] and field != "credit"}
     return {**payload, "turn_issue": "Specify one field and its exact corrected amount."}
+
+
+def select_product(payload, matches):
+    return {**payload, "product_needed": True, "product": matches[0] if len(matches) == 1 else None,
+            "product_candidates": matches if len(matches) > 1 else []}
 
 
 def preview(connection, business_id, payload):
@@ -232,21 +281,45 @@ def preview(connection, business_id, payload):
     if payload["remainder"] and total is not None:
         credit = total - (cash or 0) - (upi or 0)
     issue = payload.get("turn_issue") or payload["amount_issue"]
+    code = ("amount_required" if issue == "Specify the amount using digits." else "amount_clarification") if issue else None
+    product = payload.get("product")
+    quantity = payload.get("quantity")
+    if not issue and payload.get("product_needed"):
+        if not product:
+            issue = "Select the product for this sale."
+            code = "product_required"
+        elif payload.get("quantity_issue") or (quantity and quantity["unit"] != product["unit"]):
+            issue = f"Specify one product quantity using {product['unit']}."
+            code = "product_quantity"
     if not issue and payload["candidates"]:
         issue = "More than one customer matches. Select a customer."
+        code = "customer_required"
     if not issue and not customer_id and (payload["customer_needed"] or credit or intent == "repayment"):
         issue = "Select the customer for this transaction."
+        code = "customer_required"
     if not issue and total is not None and cash is upi is credit is None:
         issue = "Specify cash, UPI or credit and the amount."
+        code = "payment_required"
     if not issue:
         try:
             balanced_entries(intent, total, cash or 0, upi or 0, credit or 0, customer_id)
             if intent == "repayment" and total > balance(connection, business_id, customer_id):
                 issue = "Repayment exceeds the customer's outstanding balance."
+                code = "insufficient_receivable"
         except Problem as exc:
             issue = exc.message
-    return {
+            code = exc.code
+    result = {
         "intent": intent, "customer_id": customer_id, "total_paise": total, "cash_paise": cash or 0,
         "upi_paise": upi or 0, "credit_paise": credit or 0, "clarification": issue,
         "candidate_customers": payload["candidates"],
+        "clarification_code": code,
     }
+    if customer_id:
+        result["customer_name"] = scoped(connection, customers, business_id, customer_id)["display_name"]
+    if payload.get("product_needed"):
+        result["candidate_products"] = payload.get("product_candidates", [])
+        result["product"] = {**product, "quantity": quantity["quantity"] if quantity else None} if product else None
+        if quantity:
+            result["product_quantity"] = quantity
+    return result

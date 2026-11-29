@@ -1,6 +1,6 @@
 # Database schema
 
-Implemented in Alembic revision 0001. Identifiers are UUID text. SQLite stores UTC epoch seconds and integer INR paise. Every business-owned table carries business_id. Composite keys and foreign keys constrain tenant references. SQLite foreign keys are enabled per connection and the file uses WAL.
+Alembic revisions 0001 and 0002 are implemented. Identifiers are UUID text. SQLite stores UTC epoch seconds and integer INR paise. Every business-owned table carries business_id. Composite keys and foreign keys constrain tenant references. SQLite foreign keys are enabled per connection and the file uses WAL.
 
 | Table | Columns and relationships |
 |---|---|
@@ -16,8 +16,11 @@ Implemented in Alembic revision 0001. Identifiers are UUID text. SQLite stores U
 | ledger_entries | id PK, business_id and transaction_id FK, optional customer_id FK required for receivables, account, side debit or credit, positive amount_paise, line_number. Unique business/transaction/line_number. Index business/customer/account. |
 | idempotency_records | business_id, operation, key composite PK; request_hash, transaction_id FK, created_at. Retain for the lifetime of posted transactions. |
 | audit_events | id PK, business_id FK, optional actor_user_id FK, transaction_id FK, event_type, created_at. Store identifiers and structured metadata with sensitive fields excluded. |
+| products | Revision 0002. id PK, business_id FK, display_name, unit in g/ml/count, optional unit_price_paise, created_at. |
+| product_names | Revision 0002. Composite PK business_id/product_id/normalized_name, display_name and scoped product FK. Stores canonical name and confirmed catalog aliases. An alias can match more than one product. |
+| transaction_products | Revision 0002. One optional product annotation per transaction. Scoped product and transaction FKs, snapshot display_name, unit and nullable positive quantity. Update and delete are blocked. |
 
-Schema checks enforce positive bounded amounts, currency, enum values and required fields. The accounting service enforces balance across rows and checks that computed receivables cover repayments immediately before posting. Individual inputs are capped at 1,000,000,000,000 paise. Posted rows are append-only, enforced by SQLite update/delete triggers. Product, inventory, evidence, reversal and sync models are future migrations.
+Schema checks enforce positive bounded amounts, currency, enum values and required fields. The accounting service enforces balance across rows and checks that computed receivables cover repayments immediately before posting. Individual inputs are capped at 1,000,000,000,000 paise. Posted rows are append-only, enforced by SQLite update/delete triggers. Inventory movements, evidence, reversal and sync models remain future migrations.
 
 ## Postings and reporting
 
@@ -29,4 +32,4 @@ Schema checks enforce positive bounded amounts, currency, enum values and requir
 
 Omit zero-value posting legs. Allocate only explicitly requested remainder to credit. Validate exact equality of the sale total and all allocations. Customer balance is receivable debits minus credits. Reject repayments exceeding available receivables inside the write transaction. For ₹500 split ₹200 cash, ₹200 UPI and ₹100 credit, then ₹50 cash repayment, revenue is ₹500, cash collected ₹250, UPI recorded and pending ₹200, and outstanding ₹50 above baseline. Summarize sales, expenses and inflows by period. Receivables are cumulative through the selected interval end. Pending UPI remains separate from confirmed cash and settlement.
 
-Confirmation atomically stores the transaction, payments, postings, draft transition, idempotency record and audit event under a SQLite write lock. Compose stores the file at /data/ledgr.sqlite3 on ledgr_data. Alembic runs before readiness. Demo creation seeds customers and aliases in one transaction per workspace. Demo history, reset and reconciliation are deferred.
+Confirmation atomically stores the transaction, optional product annotation, payments, postings, draft transition, idempotency record and audit event under a SQLite write lock. Compose stores the file at /data/ledgr.sqlite3 on ledgr_data. Alembic runs before readiness. New demo creation seeds customers, products and aliases in one transaction per workspace. Upgrading an existing workspace leaves its catalog empty. Demo history, reset and reconciliation are deferred.

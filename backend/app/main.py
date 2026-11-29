@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import OperationalError
 
 from .auth import router as auth_router
+from .catalog import router as catalog_router
 from .common import Problem
 from .customer_api import router as customer_router
 from .database import initialize, make_engine
@@ -35,6 +36,7 @@ def create_app(db_path=None):
                   docs_url="/api/docs", redoc_url=None)
     app.include_router(auth_router)
     app.include_router(customer_router)
+    app.include_router(catalog_router)
     app.include_router(draft_router)
     app.include_router(report_router)
 
@@ -71,9 +73,10 @@ def create_app(db_path=None):
     @app.get("/api/health")
     def health(request: Request):
         with request.app.state.engine.connect() as connection:
-            if connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar() != "0001":
+            if connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar() != "0002":
                 raise Problem(503, "schema_unavailable", "Database schema is unavailable.")
             connection.exec_driver_sql("SELECT id FROM businesses LIMIT 1")
+            connection.exec_driver_sql("SELECT id FROM products LIMIT 1")
         return {"status": "ok"}
 
     return app
