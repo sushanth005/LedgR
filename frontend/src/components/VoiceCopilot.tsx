@@ -1,523 +1,1152 @@
-import { useState, useRef, useEffect, useCallback } from "react";
-import { Mic, Send, X, Check, AlertCircle, Loader2, ChevronDown } from "lucide-react";
-import { api } from "@/api";
-import { idempotencyKey, formatPaiseShort, kindLabel, kindColor } from "@/lib/utils";
-import type { Draft, Receipt } from "@/types";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import {
+  Mic, Send, AlertCircle, Loader2, ChevronDown,
+  Maximize2, Minimize2, Volume2, VolumeX, WifiOff,
+  GripHorizontal, RotateCcw, Sparkles, Keyboard, RefreshCw, AlertTriangle, CheckCircle2,
+} from "lucide-react";
+import { api, ApiClientError } from "@/api";
+import { useAuth } from "@/contexts/AuthContext";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
+import {
+  idempotencyKey, formatPaiseShort, formatQuantity, kindLabel, isExplicitApprovalPhrase,
+} from "@/lib/utils";
+import { getWisprGuide, SAMPLE_TRANSCRIPTS } from "@/lib/wisprFlow";
+import { speakUtterance, stopSpeaking } from "@/lib/tts";
+import {
+  loadVoiceState, saveVoiceState, loadWidgetPosition, saveWidgetPosition,
+  loadTtsEnabled, saveTtsEnabled,
+  type VoiceFeedEntry, type PendingConfirmation, type WidgetPosition,
+} from "@/lib/draftStorage";
+import { DraftPreviewCard } from "./voice/DraftPreviewCard";
+import { InquiryCard } from "./voice/InquiryCard";
+import type { Draft, Inquiry, Receipt } from "@/types";
 
-// ---------------------------------------------------------------------------
-// State machine
-// ---------------------------------------------------------------------------
-type CopilotPhase =
-  | "idle"
-  | "composing"
-  | "previewing"
-  | "confirming"
-  | "success"
+export type VoiceInteractionState =
+  | "ready"
+  | "awaiting_dictation"
+  | "transcript_received"
+  | "processing"
+  | "clarification_required"
+  | "awaiting_confirmation"
+  | "saving"
+  | "saved"
+  | "offline"
   | "error";
 
+const STATE_BADGE: Record<VoiceInteractionState, { label: string; cls: string }> = {
+  ready: { label: "Ready", cls: "bg-navy-100 text-navy-700" },
+  awaiting_dictation: { label: "Awaiting dictation", cls: "bg-emerald-100 text-emerald-800" },
+  transcript_received: { label: "Transcript received", cls: "bg-blue-100 text-blue-800" },
+  processing: { label: "Processing…", cls: "bg-blue-100 text-blue-800" },
+  clarification_required: { label: "Clarification required", cls: "bg-amber-100 text-amber-800" },
+  awaiting_confirmation: { label: "Awaiting confirmation", cls: "bg-emerald-100 text-emerald-800" },
+  saving: { label: "Saving…", cls: "bg-blue-100 text-blue-800" },
+  saved: { label: "Successfully saved", cls: "bg-emerald-100 text-emerald-800" },
+  offline: { label: "Offline / unavailable", cls: "bg-amber-100 text-amber-900" },
+  error: { label: "Error recovery", cls: "bg-red-100 text-red-800" },
+};
+
+function stateForDraft(d: Draft): VoiceInteractionState {
+  if (d.status === "clarification_required" || d.status === "awaiting_confirmation") {
+    return d.status;
+  }
+  return d.status === "committed" ? "saved" : "ready";
+}
+
+function clampPosition(pos: WidgetPosition, width: number, height: number): WidgetPosition {
+  if (typeof window === "undefined") return pos;
+  const maxX = Math.max(12, window.innerWidth - width - 12);
+  const maxY = Math.max(12, window.innerHeight - height - 12);
+  return {
+    x: Math.min(Math.max(12, pos.x), maxX),
+    y: Math.min(Math.max(12, pos.y), maxY),
+  };
+}
+
+function defaultFabPosition(): WidgetPosition {
+  if (typeof window === "undefined") return { x: 24, y: 24 };
+  const isMobile = window.innerWidth < 1024;
+  return {
+    x: Math.max(12, window.innerWidth - 128),
+    y: Math.max(12, window.innerHeight - (isMobile ? 148 : 80)),
+  };
+}
+
+function defaultPanelPosition(): WidgetPosition {
+  if (typeof window === "undefined") return { x: 24, y: 24 };
+  const w = Math.min(window.innerWidth - 24, 410);
+  const h = Math.min(window.innerHeight - 32, 580);
+  return {
+    x: Math.max(12, window.innerWidth - w - 20),
+    y: Math.max(12, window.innerHeight - h - (window.innerWidth < 1024 ? 84 : 20)),
+  };
+}
+
 // ---------------------------------------------------------------------------
-// Draft preview sub-component
+// Draggable Semi-Transparent Floating Trigger Pill
 // ---------------------------------------------------------------------------
-function DraftPreview({
-  draft,
-  loading,
-  onCorrect,
-  onConfirm,
-  onCancel,
-  onSelectCustomer,
+export function VoiceFab({
+  onClick,
+  hasActiveDraft,
 }: {
-  draft: Draft;
-  loading: boolean;
-  onCorrect: (text: string) => void;
-  onConfirm: () => void;
-  onCancel: () => void;
-  onSelectCustomer: (id: string) => void;
+  onClick: () => void;
+  hasActiveDraft?: boolean;
 }) {
-  const [correction, setCorrection] = useState("");
+  const [pos, setPos] = useState<WidgetPosition>(() => loadWidgetPosition() || defaultFabPosition());
+  const dragRef = useRef<{
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    const onResize = () => {
+      setPos((p) => {
+        if (loadWidgetPosition() === null) return defaultFabPosition();
+        return clampPosition(p, 116, 56);
+      });
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  const clamped = clampPosition(pos, 116, 56);
 
   return (
-    <div className="space-y-3">
-      {/* Intent badge + customer */}
-      <div className="flex items-center gap-2 flex-wrap">
+    <button
+      type="button"
+      style={{ left: clamped.x, top: clamped.y }}
+      onPointerDown={(e) => {
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+        dragRef.current = {
+          pointerId: e.pointerId,
+          startClientX: e.clientX,
+          startClientY: e.clientY,
+          startX: clamped.x,
+          startY: clamped.y,
+          moved: false,
+        };
+      }}
+      onPointerMove={(e) => {
+        const d = dragRef.current;
+        if (!d || d.pointerId !== e.pointerId) return;
+        const dx = e.clientX - d.startClientX;
+        const dy = e.clientY - d.startClientY;
+        if (!d.moved && Math.hypot(dx, dy) > 6) d.moved = true;
+        if (d.moved) {
+          const next = clampPosition({ x: d.startX + dx, y: d.startY + dy }, 116, 56);
+          setPos(next);
+        }
+      }}
+      onPointerUp={(e) => {
+        const d = dragRef.current;
+        dragRef.current = null;
+        if (!d) return;
+        if (d.moved) {
+          saveWidgetPosition(clampPosition(pos, 116, 56));
+        } else {
+          onClick();
+        }
+      }}
+      aria-label="Open Voice Copilot (drag to move)"
+      className="fixed z-30 touch-none select-none min-h-[52px] px-4 rounded-full bg-emerald-600/90 backdrop-blur-md text-white shadow-lg shadow-navy-950/20 border border-white/25 flex items-center gap-2 hover:bg-emerald-600 active:scale-95 transition-transform cursor-grab active:cursor-grabbing"
+    >
+      <Mic className="w-5 h-5 shrink-0" />
+      <span className="text-sm font-semibold">Voice</span>
+      {hasActiveDraft && (
         <span
-          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${kindColor(draft.intent)}`}
-        >
-          {kindLabel(draft.intent)}
-        </span>
-        {draft.customer_name && (
-          <span className="text-sm font-medium text-[#243b53]">
-            {draft.customer_name}
-          </span>
-        )}
-      </div>
+          className="w-2.5 h-2.5 rounded-full bg-amber-300 ring-2 ring-emerald-700"
+          title="Unfinished draft saved"
+        />
+      )}
+    </button>
+  );
+}
 
-      {/* Total amount */}
-      <p className="text-2xl font-bold text-[#102a43]">
-        {formatPaiseShort(draft.total_paise)}
-      </p>
+// ---------------------------------------------------------------------------
+// Main Floating Voice Copilot Widget
+// ---------------------------------------------------------------------------
+interface VoiceCopilotProps {
+  open: boolean;
+  onClose: () => void;
+  onDraftPresenceChange?: (hasDraft: boolean) => void;
+}
 
-      {/* Payment breakdown */}
-      <div className="grid grid-cols-3 gap-2 text-sm">
-        {draft.cash_paise > 0 && (
-          <div className="rounded-lg bg-green-50 p-2 text-center">
-            <div className="text-xs text-green-600">Cash</div>
-            <div className="font-semibold text-green-800">
-              {formatPaiseShort(draft.cash_paise)}
-            </div>
-          </div>
-        )}
-        {draft.upi_paise > 0 && (
-          <div className="rounded-lg bg-indigo-50 p-2 text-center">
-            <div className="text-xs text-indigo-600">UPI</div>
-            <div className="font-semibold text-indigo-800">
-              {formatPaiseShort(draft.upi_paise)}
-            </div>
-          </div>
-        )}
-        {draft.credit_paise > 0 && (
-          <div className="rounded-lg bg-amber-50 p-2 text-center">
-            <div className="text-xs text-amber-600">Credit</div>
-            <div className="font-semibold text-amber-800">
-              {formatPaiseShort(draft.credit_paise)}
-            </div>
-          </div>
-        )}
-      </div>
+export default function VoiceCopilot({ open, onClose, onDraftPresenceChange }: VoiceCopilotProps) {
+  const { session } = useAuth();
+  const { triggerRefresh, prefillText, consumePrefill } = useWorkspace();
+  const businessId = session?.business_id || "";
+  const wispr = useMemo(() => getWisprGuide(), []);
 
-      {/* Clarification required */}
-      {draft.status === "clarification_required" && (
-        <div className="space-y-2">
-          {draft.clarification && (
-            <p className="text-sm text-amber-700 bg-amber-50 rounded-lg p-2">
-              {draft.clarification}
-            </p>
+  // Interaction & data state
+  const [uiState, setUiState] = useState<VoiceInteractionState>("ready");
+  const [transcript, setTranscript] = useState("");
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [inquiry, setInquiry] = useState<Inquiry | null>(null);
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [feed, setFeed] = useState<VoiceFeedEntry[]>([]);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmation | null>(null);
+  const [replaceMode, setReplaceMode] = useState(false);
+  const [localePref, setLocalePref] = useState<"auto" | "en-IN" | "hi-IN" | "te-IN">("auto");
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
+  const [ttsEnabled, setTtsEnabled] = useState(() => loadTtsEnabled());
+  const [ttsNotice, setTtsNotice] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [showSamples, setShowSamples] = useState(false);
+  const [showWisprHelp, setShowWisprHelp] = useState(true);
+  const [hydrated, setHydrated] = useState(false);
+
+  // Movable panel position
+  const [panelPos, setPanelPos] = useState<WidgetPosition>(() => loadWidgetPosition() || defaultPanelPosition());
+  const dragRef = useRef<{
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    startX: number;
+    startY: number;
+  } | null>(null);
+
+  const panelRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const autoCollapseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Track online/offline status
+  useEffect(() => {
+    const goOnline = () => setIsOnline(true);
+    const goOffline = () => setIsOnline(false);
+    window.addEventListener("online", goOnline);
+    window.addEventListener("offline", goOffline);
+    return () => {
+      window.removeEventListener("online", goOnline);
+      window.removeEventListener("offline", goOffline);
+    };
+  }, []);
+
+  // Notify parent when unfinished draft presence changes
+  useEffect(() => {
+    const active = Boolean(
+      (draft && (draft.status === "awaiting_confirmation" || draft.status === "clarification_required")) ||
+      transcript.trim() ||
+      pendingConfirm,
+    );
+    onDraftPresenceChange?.(active);
+  }, [draft, transcript, pendingConfirm, onDraftPresenceChange]);
+
+  // Helper to speak backend speech text honestly
+  const deliverSpeech = useCallback(
+    (text?: string, locale?: string) => {
+      if (!text) return;
+      const res = speakUtterance(text, locale || "en-IN", ttsEnabled, (note) => setTtsNotice(note));
+      setTtsNotice(res.note || null);
+    },
+    [ttsEnabled],
+  );
+
+  // Hydrate unfinished draft & state from IndexedDB when workspace changes
+  useEffect(() => {
+    let active = true;
+    setHydrated(false);
+    if (!businessId) return;
+
+    loadVoiceState(businessId).then(async (saved) => {
+      if (!active) return;
+      if (!saved) {
+        setDraft(null);
+        setTranscript("");
+        setFeed([]);
+        setReplaceMode(false);
+        setPendingConfirm(null);
+        setUiState("ready");
+        setHydrated(true);
+        return;
+      }
+
+      setTranscript(saved.transcriptText || "");
+      setReplaceMode(Boolean(saved.replaceMode));
+      setLocalePref(saved.localePref || "auto");
+      setFeed(saved.feed || []);
+      setPendingConfirm(saved.pendingConfirmation || null);
+
+      if (saved.draftId) {
+        try {
+          const live = await api.getDraft(saved.draftId);
+          if (!active) return;
+          if (live.status === "awaiting_confirmation" || live.status === "clarification_required") {
+            setDraft(live);
+            setUiState(live.status);
+          } else {
+            // Draft already committed/cancelled/expired on server
+            setDraft(null);
+            setUiState("ready");
+          }
+        } catch {
+          if (!active) return;
+          // If offline, preserve draftId locally; otherwise clear stale reference
+          setDraft(null);
+          setUiState(navigator.onLine ? "ready" : "offline");
+        }
+      } else {
+        setUiState("ready");
+      }
+      setHydrated(true);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [businessId]);
+
+  // Persist unfinished draft state to IndexedDB whenever key state changes
+  useEffect(() => {
+    if (!hydrated || !businessId) return;
+    const activeDraftId =
+      draft && (draft.status === "awaiting_confirmation" || draft.status === "clarification_required")
+        ? draft.id
+        : null;
+    saveVoiceState({
+      businessId,
+      draftId: activeDraftId,
+      transcriptText: transcript,
+      replaceMode,
+      localePref,
+      feed: feed.slice(-20),
+      pendingConfirmation: pendingConfirm,
+      updatedAt: Date.now(),
+    });
+  }, [hydrated, businessId, draft, transcript, replaceMode, localePref, feed, pendingConfirm]);
+
+  // Handle prefill when triggered from Dashboard / Customer detail buttons
+  useEffect(() => {
+    if (open && prefillText) {
+      setTranscript(prefillText);
+      consumePrefill();
+      setTimeout(() => inputRef.current?.focus(), 80);
+    }
+  }, [open, prefillText, consumePrefill]);
+
+  // Focus input when opened
+  useEffect(() => {
+    if (open) {
+      if (autoCollapseTimer.current) {
+        clearTimeout(autoCollapseTimer.current);
+        autoCollapseTimer.current = null;
+      }
+      setTimeout(() => {
+        inputRef.current?.focus();
+        if (uiState === "ready") setUiState("awaiting_dictation");
+      }, 80);
+    }
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Track viewport size so compact panel width/height adapts immediately on resize
+  const [viewport, setViewport] = useState(() => ({
+    w: typeof window !== "undefined" ? window.innerWidth : 1280,
+    h: typeof window !== "undefined" ? window.innerHeight : 800,
+  }));
+
+  // Keep panel clamped on resize AND when dynamic content grows panel height
+  useEffect(() => {
+    const updateViewport = () => {
+      setViewport({ w: window.innerWidth, h: window.innerHeight });
+    };
+    window.addEventListener("resize", updateViewport);
+    return () => window.removeEventListener("resize", updateViewport);
+  }, []);
+
+  useEffect(() => {
+    if (!open || expanded) return;
+    const clampToRenderedSize = () => {
+      const w = Math.min(window.innerWidth - 24, 410);
+      const h = panelRef.current?.offsetHeight || 460;
+      setPanelPos((p) => clampPosition(p, w, h));
+    };
+    clampToRenderedSize();
+    const ro = typeof ResizeObserver !== "undefined" && panelRef.current
+      ? new ResizeObserver(clampToRenderedSize)
+      : null;
+    if (ro && panelRef.current) ro.observe(panelRef.current);
+    return () => {
+      ro?.disconnect();
+    };
+  }, [open, expanded, viewport]);
+
+  useEffect(() => {
+    return () => {
+      if (autoCollapseTimer.current) clearTimeout(autoCollapseTimer.current);
+    };
+  }, []);
+
+  const appendFeed = useCallback((role: "user" | "assistant", text: string, locale?: string) => {
+    setFeed((prev) => [
+      ...prev.slice(-19),
+      { id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, role, text, locale, timestamp: Date.now() },
+    ]);
+  }, []);
+
+  const focusDictationInput = useCallback(() => {
+    inputRef.current?.focus();
+    setErrorMsg(null);
+    if (!draft && isOnline) setUiState("awaiting_dictation");
+  }, [draft, isOnline]);
+
+  // Execute confirmation with idempotency key & automatic refresh
+  const runConfirm = useCallback(
+    async (payload: PendingConfirmation) => {
+      if (!isOnline) {
+        setPendingConfirm(payload);
+        setUiState("offline");
+        setErrorMsg("You are offline. Your approval is saved locally — retry once reconnected.");
+        return;
+      }
+      setPendingConfirm(payload);
+      setUiState("saving");
+      setErrorMsg(null);
+      setErrorCode(null);
+
+      try {
+        const res = await api.confirmDraft(
+          payload.draftId,
+          payload.revision,
+          payload.approval,
+          payload.idempotencyKey,
+        );
+        setPendingConfirm(null);
+        setDraft(null);
+        setInquiry(null);
+        setReplaceMode(false);
+        setReceipt(res);
+        setUiState("saved");
+        if (res.speech) {
+          appendFeed("assistant", res.speech.text, res.speech.locale);
+          deliverSpeech(res.speech.text, res.speech.locale);
+        } else {
+          appendFeed("assistant", `Saved ${formatPaiseShort(res.total_paise)} transaction.`);
+        }
+        triggerRefresh();
+
+        if (autoCollapseTimer.current) clearTimeout(autoCollapseTimer.current);
+        autoCollapseTimer.current = setTimeout(() => {
+          onClose();
+        }, 2600);
+      } catch (e) {
+        if (e instanceof ApiClientError) {
+          setErrorMsg(e.message);
+          setErrorCode(e.code);
+          if (e.code === "stale_draft" || e.code === "terminal_draft" || e.code === "idempotency_conflict") {
+            setPendingConfirm(null);
+          }
+          setUiState("error");
+        } else {
+          // Network/lost response — retain pendingConfirm with the SAME idempotencyKey for safe retry
+          setErrorMsg("Network error while saving. Tap Retry Save to safely replay the exact request.");
+          setErrorCode("network_error");
+          setUiState("error");
+        }
+      }
+    },
+    [isOnline, appendFeed, deliverSpeech, triggerRefresh, onClose],
+  );
+
+  // Submit transcript (creates draft, runs turn, runs inquiry, or routes explicit transcript approval)
+  const handleTranscriptSubmit = useCallback(
+    async (rawText: string) => {
+      const text = rawText.trim();
+      if (!text) return;
+
+      if (autoCollapseTimer.current) {
+        clearTimeout(autoCollapseTimer.current);
+        autoCollapseTimer.current = null;
+      }
+
+      if (!isOnline) {
+        setUiState("offline");
+        setErrorMsg("You are offline. Your transcript has been preserved locally.");
+        return;
+      }
+
+      setUiState("transcript_received");
+      appendFeed("user", text);
+      setTranscript("");
+      setErrorMsg(null);
+      setErrorCode(null);
+      setReceipt(null);
+
+      // Determine whether an active draft exists
+      const hasActiveDraft =
+        draft && (draft.status === "awaiting_confirmation" || draft.status === "clarification_required");
+
+      // Route explicit affirmative speech commands when draft is awaiting confirmation
+      if (hasActiveDraft && draft.status === "awaiting_confirmation" && !replaceMode && isExplicitApprovalPhrase(text)) {
+        await runConfirm({
+          draftId: draft.id,
+          revision: draft.revision,
+          approval: { source: "transcript", text },
+          idempotencyKey: idempotencyKey(),
+        });
+        return;
+      }
+
+      setUiState("processing");
+      try {
+        if (hasActiveDraft) {
+          const result = await api.turnDraft(draft.id, draft.revision, {
+            transcript: text,
+            ...(replaceMode ? { replace: true } : {}),
+          });
+          setReplaceMode(false);
+          if (result.kind === "inquiry") {
+            setInquiry(result);
+            if (result.draft) {
+              setDraft(result.draft);
+              setUiState(stateForDraft(result.draft));
+            }
+            const msg = result.speech?.text || result.message;
+            appendFeed("assistant", msg, result.speech?.locale);
+            deliverSpeech(msg, result.speech?.locale);
+          } else {
+            setInquiry(null);
+            setDraft(result);
+            setUiState(result.status === "cancelled" ? "ready" : stateForDraft(result));
+            if (result.speech) {
+              appendFeed("assistant", result.speech.text, result.speech.locale);
+              deliverSpeech(result.speech.text, result.speech.locale);
+            }
+          }
+        } else {
+          const loc = localePref === "auto" ? undefined : localePref;
+          const result = await api.createDraft(text, loc);
+          setReplaceMode(false);
+          if (result.kind === "inquiry") {
+            setDraft(null);
+            setInquiry(result);
+            setUiState("ready");
+            const msg = result.speech?.text || result.message;
+            appendFeed("assistant", msg, result.speech?.locale);
+            deliverSpeech(msg, result.speech?.locale);
+          } else {
+            setInquiry(null);
+            setDraft(result);
+            setUiState(stateForDraft(result));
+            if (result.speech) {
+              appendFeed("assistant", result.speech.text, result.speech.locale);
+              deliverSpeech(result.speech.text, result.speech.locale);
+            }
+          }
+        }
+      } catch (e) {
+        if (e instanceof ApiClientError) {
+          setErrorMsg(e.message);
+          setErrorCode(e.code);
+          if (e.code === "restate_transaction") {
+            setReplaceMode(true);
+          }
+          setUiState("error");
+        } else {
+          setErrorMsg("Connection error while contacting LedgR server.");
+          setErrorCode("network_error");
+          setUiState("error");
+        }
+      }
+    },
+    [isOnline, draft, replaceMode, localePref, appendFeed, deliverSpeech, runConfirm],
+  );
+
+  const handleSelectEntity = useCallback(
+    async (selection: { customer_id?: string; product_id?: string }) => {
+      if (!draft || !isOnline) return;
+      setUiState("processing");
+      setErrorMsg(null);
+      setErrorCode(null);
+      try {
+        const updated = await api.turnDraft(draft.id, draft.revision, selection);
+        if (updated.kind === "draft") {
+          setDraft(updated);
+          setUiState(stateForDraft(updated));
+          if (updated.speech) {
+            appendFeed("assistant", updated.speech.text, updated.speech.locale);
+            deliverSpeech(updated.speech.text, updated.speech.locale);
+          }
+        }
+      } catch (e) {
+        if (e instanceof ApiClientError) {
+          setErrorMsg(e.message);
+          setErrorCode(e.code);
+        } else {
+          setErrorMsg("Failed to apply selection.");
+        }
+        setUiState("error");
+      }
+    },
+    [draft, isOnline, appendFeed, deliverSpeech],
+  );
+
+  const handleCancelDraft = useCallback(async () => {
+    if (!draft) return;
+    setUiState("processing");
+    setErrorMsg(null);
+    try {
+      const res = await api.cancelDraft(draft.id, draft.revision);
+      setDraft(null);
+      setPendingConfirm(null);
+      setReplaceMode(false);
+      setUiState("ready");
+      if (res.speech) {
+        appendFeed("assistant", res.speech.text, res.speech.locale);
+        deliverSpeech(res.speech.text, res.speech.locale);
+      } else {
+        appendFeed("assistant", "Draft cancelled.");
+      }
+    } catch (e) {
+      if (e instanceof ApiClientError && e.code === "terminal_draft") {
+        setDraft(null);
+        setUiState("ready");
+      } else {
+        setErrorMsg(e instanceof Error ? e.message : "Unable to cancel draft.");
+        setUiState("error");
+      }
+    }
+  }, [draft, appendFeed, deliverSpeech]);
+
+  const handleRefreshStaleDraft = useCallback(async () => {
+    if (!draft) return;
+    setUiState("processing");
+    setErrorMsg(null);
+    setErrorCode(null);
+    try {
+      const latest = await api.getDraft(draft.id);
+      if (latest.status === "awaiting_confirmation" || latest.status === "clarification_required") {
+        setDraft(latest);
+        setUiState(latest.status);
+        if (latest.speech) deliverSpeech(latest.speech.text, latest.speech.locale);
+      } else {
+        setDraft(null);
+        setUiState("ready");
+      }
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : "Could not refresh draft.");
+      setUiState("error");
+    }
+  }, [draft, deliverSpeech]);
+
+  const handleToggleTts = () => {
+    const next = !ttsEnabled;
+    setTtsEnabled(next);
+    saveTtsEnabled(next);
+    if (!next) {
+      stopSpeaking();
+      setTtsNotice(null);
+    }
+  };
+
+  if (!open) return null;
+
+  const effectiveState: VoiceInteractionState = !isOnline ? "offline" : uiState;
+  const badge = STATE_BADGE[effectiveState];
+  const isBusy = uiState === "processing" || uiState === "saving";
+  const activeDraft =
+    draft && (draft.status === "awaiting_confirmation" || draft.status === "clarification_required")
+      ? draft
+      : null;
+
+  const panelW = Math.min(viewport.w - 24, 410);
+  const maxPanelH = Math.min(viewport.h - 24, 620);
+  const renderedH = panelRef.current?.offsetHeight || Math.min(maxPanelH, 460);
+  const clampedPanel = clampPosition(panelPos, panelW, renderedH);
+
+  return (
+    <div
+      ref={panelRef}
+      role="dialog"
+      aria-label="LedgR Floating Voice Copilot"
+      style={
+        expanded
+          ? undefined
+          : { left: clampedPanel.x, top: clampedPanel.y, width: panelW, maxHeight: maxPanelH }
+      }
+      className={
+        expanded
+          ? "fixed z-50 inset-3 sm:inset-6 lg:left-72 flex flex-col rounded-2xl bg-white/95 backdrop-blur-md shadow-2xl border border-navy-200/80 overflow-hidden"
+          : "fixed z-50 flex flex-col rounded-2xl bg-white/92 backdrop-blur-md shadow-2xl border border-navy-200/80 overflow-hidden"
+      }
+    >
+      {/* Draggable Semi-Transparent Header */}
+      <div
+        onPointerDown={(e) => {
+          if (expanded || (e.target as HTMLElement).closest("button")) return;
+          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+          dragRef.current = {
+            pointerId: e.pointerId,
+            startClientX: e.clientX,
+            startClientY: e.clientY,
+            startX: clampedPanel.x,
+            startY: clampedPanel.y,
+          };
+        }}
+        onPointerMove={(e) => {
+          const d = dragRef.current;
+          if (!d || d.pointerId !== e.pointerId) return;
+          const next = clampPosition(
+            { x: d.startX + (e.clientX - d.startClientX), y: d.startY + (e.clientY - d.startClientY) },
+            panelW,
+            renderedH,
+          );
+          setPanelPos(next);
+        }}
+        onPointerUp={(e) => {
+          const d = dragRef.current;
+          dragRef.current = null;
+          if (d) saveWidgetPosition(clampPosition(panelPos, panelW, renderedH));
+        }}
+        className={`shrink-0 bg-navy-900/95 text-white select-none ${
+          expanded ? "" : "touch-none cursor-grab active:cursor-grabbing"
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2 px-3.5 pt-2.5 pb-1.5">
+          <div className="flex items-center gap-2 min-w-0">
+            {!expanded && <GripHorizontal className="w-4 h-4 text-navy-300 shrink-0" />}
+            <div className="w-7 h-7 rounded-full bg-emerald-500/20 flex items-center justify-center shrink-0">
+              <Mic className="w-4 h-4 text-emerald-400" />
+            </div>
+            <span className="text-sm font-bold tracking-tight whitespace-nowrap">Voice Copilot</span>
+          </div>
+
+          <div className="flex items-center gap-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleToggleTts}
+            className="min-w-[40px] min-h-[40px] rounded-lg hover:bg-white/10 flex items-center justify-center text-navy-200 hover:text-white"
+            aria-label={ttsEnabled ? "Mute voice responses" : "Enable voice responses"}
+            title={ttsEnabled ? "Voice output on" : "Voice output muted"}
+          >
+            {ttsEnabled ? <Volume2 className="w-4 h-4 text-emerald-400" /> : <VolumeX className="w-4 h-4" />}
+          </button>
+
+          {!expanded && (
+            <button
+              type="button"
+              onClick={() => {
+                saveWidgetPosition(null);
+                setPanelPos(defaultPanelPosition());
+              }}
+              className="min-w-[40px] min-h-[40px] rounded-lg hover:bg-white/10 flex items-center justify-center text-navy-200 hover:text-white"
+              aria-label="Reset widget position"
+              title="Reset position"
+            >
+              <RotateCcw className="w-4 h-4" />
+            </button>
           )}
-          {draft.candidate_customers.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {draft.candidate_customers.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => onSelectCustomer(c.id)}
-                  disabled={loading}
-                  className="min-h-[48px] rounded-lg border border-[#243b53]/20 px-4 py-2 text-sm font-medium text-[#102a43] hover:bg-[#102a43]/5 active:bg-[#102a43]/10 transition-colors disabled:opacity-50"
+
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="min-w-[40px] min-h-[40px] rounded-lg hover:bg-white/10 flex items-center justify-center text-navy-200 hover:text-white"
+            aria-label={expanded ? "Compact view" : "Expand view"}
+            title={expanded ? "Compact view" : "Expand view"}
+          >
+            {expanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-w-[40px] min-h-[40px] rounded-lg hover:bg-white/10 flex items-center justify-center text-navy-200 hover:text-white"
+            aria-label="Collapse voice widget"
+            title="Collapse"
+          >
+            <ChevronDown className="w-5 h-5" />
+          </button>
+          </div>
+        </div>
+        <div className="px-3.5 pb-2 flex items-center justify-between gap-2">
+          <span className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full whitespace-nowrap ${badge.cls}`}>
+            {badge.label}
+          </span>
+          {activeDraft && (
+            <span className="text-[11px] text-navy-200 font-medium">
+              Draft Rev #{activeDraft.revision}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Scrollable Body */}
+      <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3 space-y-3">
+        {/* Offline Banner */}
+        {!isOnline && (
+          <div className="rounded-xl bg-amber-50 border border-amber-300 p-3 flex items-start gap-2.5 text-xs text-amber-950">
+            <WifiOff className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-semibold">You are offline</p>
+              <p className="mt-0.5">Unfinished drafts and typed transcripts are preserved locally and will resume when online.</p>
+            </div>
+          </div>
+        )}
+
+        {/* Official Wispr Flow Dictation Guidance */}
+        <div className="rounded-xl bg-navy-50/80 border border-navy-200/70 p-2.5 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 font-semibold text-navy-800">
+              <Keyboard className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Wispr Flow ({wispr.platformLabel}): {wispr.pushToTalk}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowWisprHelp((v) => !v)}
+              className="text-[11px] font-medium text-emerald-700 hover:underline px-1"
+            >
+              {showWisprHelp ? "Hide guide" : "How to dictate"}
+            </button>
+          </div>
+          {showWisprHelp && (
+            <div className="mt-1.5 text-[11px] text-navy-600 space-y-1">
+              <p>{wispr.instruction}</p>
+              <p className="text-navy-500">
+                Hands-free: <span className="font-mono font-semibold text-navy-700">{wispr.handsFree}</span>
+              </p>
+            </div>
+          )}
+        </div>
+
+        {/* TTS Availability Notice (only when platform lacks voice) */}
+        {ttsNotice && (
+          <div className="rounded-lg bg-navy-50 border border-navy-200 px-3 py-1.5 text-[11px] text-navy-600">
+            {ttsNotice}
+          </div>
+        )}
+
+        {/* Recent Transcript / Response Feed */}
+        {feed.length > 0 && (
+          <div className="space-y-2 max-h-36 overflow-y-auto pr-1">
+            {feed.slice(-4).map((item) => (
+              <div
+                key={item.id}
+                className={`flex ${item.role === "user" ? "justify-end" : "justify-start"}`}
+              >
+                <div
+                  className={`max-w-[88%] rounded-xl px-3 py-2 text-xs leading-relaxed ${
+                    item.role === "user"
+                      ? "bg-navy-800 text-white"
+                      : "bg-navy-100/80 text-navy-900 flex items-start gap-2"
+                  }`}
                 >
-                  {c.display_name}
+                  <span>{item.text}</span>
+                  {item.role === "assistant" && (
+                    <button
+                      type="button"
+                      onClick={() => deliverSpeech(item.text, item.locale)}
+                      className="text-navy-500 hover:text-emerald-600 shrink-0 mt-0.5"
+                      aria-label="Speak response"
+                    >
+                      <Volume2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Processing / Saving State */}
+        {isBusy && (
+          <div className="rounded-xl bg-blue-50 border border-blue-200 p-4 flex items-center justify-center gap-2.5 text-sm font-medium text-blue-900">
+            <Loader2 className="w-5 h-5 animate-spin text-emerald-600" />
+            <span>{uiState === "saving" ? "Committing ledger entry…" : "Interpreting transcript…"}</span>
+          </div>
+        )}
+
+        {/* Interrupted Confirmation Recovery Banner */}
+        {pendingConfirm && uiState !== "saving" && uiState !== "error" && (
+          <div className="rounded-xl bg-amber-50 border border-amber-300 p-3 space-y-2 text-xs">
+            <div className="flex items-start gap-2 text-amber-950 font-medium">
+              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <span>An interrupted save request was recovered for this workspace.</span>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={!isOnline}
+                onClick={() => runConfirm(pendingConfirm)}
+                className="min-h-[40px] px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold disabled:opacity-50"
+              >
+                Replay Confirmation
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingConfirm(null)}
+                className="min-h-[40px] px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-900 font-semibold"
+              >
+                Discard
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Error Recovery */}
+        {uiState === "error" && errorMsg && (
+          <div className="rounded-xl bg-red-50 border border-red-200 p-3.5 space-y-2.5">
+            <div className="flex items-start gap-2 text-xs font-medium text-red-900">
+              <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {pendingConfirm && (
+                <button
+                  type="button"
+                  onClick={() => runConfirm(pendingConfirm)}
+                  className="min-h-[42px] px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+                >
+                  Retry Confirmation
+                </button>
+              )}
+              {errorCode === "stale_draft" && draft && (
+                <button
+                  type="button"
+                  onClick={handleRefreshStaleDraft}
+                  className="min-h-[42px] px-3.5 py-2 rounded-lg bg-white border border-red-300 text-red-900 text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Refresh Latest Draft
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg(null);
+                  setErrorCode(null);
+                  setUiState(activeDraft ? stateForDraft(activeDraft) : "awaiting_dictation");
+                  inputRef.current?.focus();
+                }}
+                className="min-h-[42px] px-3.5 py-2 rounded-lg bg-white border border-red-200 text-red-800 text-xs font-semibold"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Committed Receipt Success View */}
+        {uiState === "saved" && receipt && (
+          <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-sm font-bold text-emerald-800">
+                <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                Transaction Saved
+              </span>
+              <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-white text-navy-700 border border-emerald-200">
+                {kindLabel(receipt.kind)}
+              </span>
+            </div>
+            <div className="text-2xl font-bold text-navy-900">
+              {formatPaiseShort(receipt.total_paise)}
+            </div>
+            {receipt.product && (
+              <div className="text-xs font-medium text-navy-700">
+                {receipt.product.display_name} • {formatQuantity(receipt.product.quantity, receipt.product.unit)}
+              </div>
+            )}
+            <div className="flex flex-wrap gap-2 text-xs">
+              {receipt.payments.map((p, idx) => (
+                <span
+                  key={idx}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium border ${
+                    p.verification_status === "pending_verification"
+                      ? "bg-amber-50 border-amber-200 text-amber-800"
+                      : "bg-white border-emerald-200 text-navy-800"
+                  }`}
+                >
+                  {p.verification_status === "pending_verification" && <AlertTriangle className="w-3 h-3" />}
+                  {kindLabel(p.method)}: {formatPaiseShort(p.amount_paise)}
+                  {p.verification_status === "pending_verification" && " (Pending verification)"}
+                </span>
+              ))}
+              {receipt.credit_paise > 0 && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium bg-amber-50 border border-amber-200 text-amber-800">
+                  Credit: {formatPaiseShort(receipt.credit_paise)}
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-navy-500 font-mono">ID: {receipt.transaction_id}</p>
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  if (autoCollapseTimer.current) clearTimeout(autoCollapseTimer.current);
+                  setReceipt(null);
+                  setUiState("awaiting_dictation");
+                  inputRef.current?.focus();
+                }}
+                className="flex-1 min-h-[40px] rounded-lg bg-white border border-emerald-300 text-emerald-800 text-xs font-semibold"
+              >
+                New Transaction
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-[40px] px-4 rounded-lg bg-emerald-600 text-white text-xs font-semibold"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Active Draft Preview & Confirmation */}
+        {activeDraft && !isBusy && (
+          <DraftPreviewCard
+            draft={activeDraft}
+            loading={isBusy}
+            offline={!isOnline}
+            onSelectCustomer={(id) => handleSelectEntity({ customer_id: id })}
+            onSelectProduct={(id) => handleSelectEntity({ product_id: id })}
+            onQuickTurn={(text) => handleTranscriptSubmit(text)}
+            onEnableReplace={() => {
+              setReplaceMode(true);
+              inputRef.current?.focus();
+            }}
+            onConfirm={() =>
+              runConfirm({
+                draftId: activeDraft.id,
+                revision: activeDraft.revision,
+                approval: { source: "button" },
+                idempotencyKey: idempotencyKey(),
+              })
+            }
+            onCancel={handleCancelDraft}
+          />
+        )}
+
+        {/* Read-only Inquiry Card */}
+        {inquiry && !isBusy && (
+          <InquiryCard
+            inquiry={inquiry}
+            onSelectQueryCandidate={(name) => handleTranscriptSubmit(name)}
+            onReplaySpeech={(text, loc) => deliverSpeech(text, loc)}
+          />
+        )}
+
+        {/* Sample Transcripts Drawer */}
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowSamples((v) => !v)}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-navy-600 hover:text-emerald-700 py-1"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+            <span>{showSamples ? "Hide sample transcripts" : "Sample multilingual transcripts"}</span>
+          </button>
+          {showSamples && (
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {SAMPLE_TRANSCRIPTS.map((s) => (
+                <button
+                  key={s.label}
+                  type="button"
+                  onClick={() => {
+                    setTranscript(s.text);
+                    inputRef.current?.focus();
+                    setUiState("awaiting_dictation");
+                  }}
+                  className="text-left text-[11px] bg-navy-50 hover:bg-emerald-50 border border-navy-200 hover:border-emerald-300 rounded-lg px-2.5 py-1.5 text-navy-800"
+                >
+                  <span className="font-semibold block">{s.label}</span>
+                  <span className="text-navy-500 line-clamp-1">{s.text}</span>
                 </button>
               ))}
             </div>
           )}
         </div>
-      )}
-
-      {/* Awaiting confirmation */}
-      {draft.status === "awaiting_confirmation" && (
-        <div className="flex gap-3 pt-1">
-          <button
-            type="button"
-            onClick={onConfirm}
-            disabled={loading}
-            className="flex-1 min-h-[48px] rounded-xl bg-[#10b981] text-white font-semibold text-base hover:bg-[#059669] active:bg-[#047857] transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
-          >
-            {loading ? (
-              <Loader2 size={20} className="animate-spin" />
-            ) : (
-              <Check size={20} />
-            )}
-            Confirm
-          </button>
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={loading}
-            className="min-h-[48px] rounded-xl border-2 border-[#243b53]/20 px-5 font-semibold text-[#243b53] hover:bg-[#243b53]/5 active:bg-[#243b53]/10 transition-colors disabled:opacity-50"
-          >
-            Cancel
-          </button>
-        </div>
-      )}
-
-      {/* Correction input */}
-      <form
-        className="flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const text = correction.trim();
-          if (text) {
-            onCorrect(text);
-            setCorrection("");
-          }
-        }}
-      >
-        <input
-          type="text"
-          value={correction}
-          onChange={(e) => setCorrection(e.target.value)}
-          placeholder="Correct something…"
-          disabled={loading}
-          className="flex-1 min-h-[48px] rounded-xl border border-[#243b53]/20 px-4 text-sm text-[#102a43] placeholder:text-[#243b53]/40 focus:outline-none focus:ring-2 focus:ring-[#10b981]/40 disabled:opacity-50"
-        />
-        <button
-          type="submit"
-          disabled={loading || !correction.trim()}
-          className="min-h-[48px] min-w-[48px] rounded-xl bg-[#10b981] text-white flex items-center justify-center hover:bg-[#059669] active:bg-[#047857] transition-colors disabled:opacity-50"
-        >
-          <Send size={18} />
-        </button>
-      </form>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Voice copilot panel
-// ---------------------------------------------------------------------------
-interface VoiceCopilotProps {
-  open: boolean;
-  onClose: () => void;
-}
-
-export default function VoiceCopilot({ open, onClose }: VoiceCopilotProps) {
-  const [phase, setPhase] = useState<CopilotPhase>("idle");
-  const [transcript, setTranscript] = useState("");
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [receipt, setReceipt] = useState<Receipt | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [inquiryMsg, setInquiryMsg] = useState<string | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const successTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Auto-focus input when panel opens
-  useEffect(() => {
-    if (open && inputRef.current) {
-      setTimeout(() => inputRef.current?.focus(), 100);
-    }
-  }, [open]);
-
-  // Reset state when panel closes
-  useEffect(() => {
-    if (!open) {
-      // Small delay so slide-down animation isn't jarring
-      const t = setTimeout(() => {
-        setPhase("idle");
-        setTranscript("");
-        setDraft(null);
-        setReceipt(null);
-        setLoading(false);
-        setError(null);
-        setInquiryMsg(null);
-      }, 300);
-      return () => clearTimeout(t);
-    }
-  }, [open]);
-
-  // Cleanup success timer
-  useEffect(() => {
-    return () => {
-      if (successTimer.current) clearTimeout(successTimer.current);
-    };
-  }, []);
-
-  // ---- handlers ----
-
-  const handleSubmit = useCallback(
-    async (text: string) => {
-      if (!text.trim()) return;
-      setLoading(true);
-      setError(null);
-      setInquiryMsg(null);
-      setPhase("composing");
-      try {
-        const result = await api.createDraft(text);
-        if (result.kind === "inquiry") {
-          // Inquiry – show message, optionally set draft if present
-          setInquiryMsg(result.message);
-          if (result.draft) {
-            setDraft(result.draft);
-            setPhase("previewing");
-          } else {
-            setPhase("idle");
-          }
-        } else {
-          setDraft(result);
-          setPhase("previewing");
-        }
-      } catch (e: any) {
-        setError(e?.message || "Something went wrong");
-        setPhase("error");
-      } finally {
-        setLoading(false);
-      }
-    },
-    [],
-  );
-
-  const handleCorrect = useCallback(
-    async (text: string) => {
-      if (!draft) return;
-      setLoading(true);
-      setError(null);
-      try {
-        const result = await api.turnDraft(draft.id, draft.revision, {
-          transcript: text,
-        });
-        if ("kind" in result && result.kind === "inquiry") {
-          setInquiryMsg(result.message);
-          if (result.draft) {
-            setDraft(result.draft);
-          }
-        } else if (result.kind === "draft") {
-          setDraft(result as Draft);
-        }
-      } catch (e: any) {
-        setError(e?.message || "Correction failed");
-      } finally {
-        setLoading(false);
-      }
-    },
-    [draft],
-  );
-
-  const handleSelectCustomer = useCallback(
-    async (customerId: string) => {
-      if (!draft) return;
-      setLoading(true);
-      setError(null);
-      try {
-        const result = await api.turnDraft(draft.id, draft.revision, {
-          customer_id: customerId,
-        });
-        if ("kind" in result && result.kind === "inquiry") {
-          setInquiryMsg(result.message);
-          if (result.draft) setDraft(result.draft);
-        } else if (result.kind === "draft") {
-          setDraft(result as Draft);
-        }
-      } catch (e: any) {
-        setError(e?.message || "Selection failed");
-      } finally {
-        setLoading(false);
-      }
-    },
-    [draft],
-  );
-
-  const handleConfirm = useCallback(async () => {
-    if (!draft) return;
-    setLoading(true);
-    setError(null);
-    setPhase("confirming");
-    try {
-      const r = await api.confirmDraft(
-        draft.id,
-        draft.revision,
-        { source: "button" },
-        idempotencyKey(),
-      );
-      setReceipt(r);
-      setPhase("success");
-      successTimer.current = setTimeout(() => onClose(), 2000);
-    } catch (e: any) {
-      setError(e?.message || "Confirmation failed");
-      setPhase("error");
-    } finally {
-      setLoading(false);
-    }
-  }, [draft, onClose]);
-
-  const handleCancel = useCallback(async () => {
-    if (!draft) return;
-    setLoading(true);
-    try {
-      await api.cancelDraft(draft.id, draft.revision);
-    } catch {
-      // best-effort
-    }
-    setDraft(null);
-    setPhase("idle");
-    setTranscript("");
-    setLoading(false);
-  }, [draft]);
-
-  const handleRetry = useCallback(() => {
-    setError(null);
-    if (draft) {
-      setPhase("previewing");
-    } else {
-      setPhase("idle");
-    }
-  }, [draft]);
-
-  // ---- FAB (always rendered) ----
-  if (!open) return null;
-
-  return (
-    <>
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 z-40 bg-black/30 backdrop-blur-sm lg:bg-transparent lg:backdrop-blur-none"
-        onClick={onClose}
-        aria-hidden
-      />
-
-      {/* Panel */}
-      <div className="fixed z-50 inset-x-0 bottom-0 lg:inset-auto lg:right-6 lg:bottom-6 lg:w-[400px] animate-slide-up">
-        <div className="bg-white rounded-t-2xl lg:rounded-2xl shadow-2xl border border-[#243b53]/10 max-h-[85vh] flex flex-col">
-          {/* Header */}
-          <div className="flex items-center justify-between px-4 py-3 border-b border-[#243b53]/10">
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-full bg-[#10b981]/10 flex items-center justify-center">
-                <Mic size={16} className="text-[#10b981]" />
-              </div>
-              <h2 className="font-semibold text-[#102a43] text-sm">
-                Voice Copilot
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="min-w-[48px] min-h-[48px] flex items-center justify-center rounded-xl hover:bg-[#243b53]/5 transition-colors"
-              aria-label="Close"
-            >
-              <ChevronDown size={20} className="text-[#243b53]" />
-            </button>
-          </div>
-
-          {/* Body */}
-          <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
-            {/* Inquiry message */}
-            {inquiryMsg && (
-              <div className="bg-blue-50 text-blue-800 text-sm rounded-lg p-3">
-                {inquiryMsg}
-              </div>
-            )}
-
-            {/* Error state */}
-            {phase === "error" && error && (
-              <div className="space-y-3">
-                <div className="bg-red-50 text-red-700 rounded-lg p-3 text-sm flex items-start gap-2">
-                  <AlertCircle size={16} className="mt-0.5 shrink-0" />
-                  <span>{error}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleRetry}
-                  className="min-h-[48px] w-full rounded-xl border-2 border-red-200 text-red-700 font-medium hover:bg-red-50 transition-colors"
-                >
-                  Retry
-                </button>
-              </div>
-            )}
-
-            {/* Success state */}
-            {phase === "success" && receipt && (
-              <div className="text-center space-y-2 py-4">
-                <div className="w-16 h-16 rounded-full bg-[#10b981]/10 flex items-center justify-center mx-auto">
-                  <Check size={32} className="text-[#10b981]" />
-                </div>
-                <p className="font-semibold text-[#102a43]">
-                  Transaction Recorded
-                </p>
-                <p className="text-2xl font-bold text-[#102a43]">
-                  {formatPaiseShort(receipt.total_paise)}
-                </p>
-                <p className="text-xs text-[#243b53]/60">
-                  {receipt.transaction_id}
-                </p>
-              </div>
-            )}
-
-            {/* Composing loading */}
-            {phase === "composing" && loading && (
-              <div className="flex items-center justify-center py-8">
-                <Loader2 size={28} className="animate-spin text-[#10b981]" />
-              </div>
-            )}
-
-            {/* Confirming loading */}
-            {phase === "confirming" && loading && (
-              <div className="flex flex-col items-center justify-center py-8 gap-2">
-                <Loader2 size={28} className="animate-spin text-[#10b981]" />
-                <p className="text-sm text-[#243b53]/60">Confirming…</p>
-              </div>
-            )}
-
-            {/* Draft preview */}
-            {phase === "previewing" && draft && (
-              <DraftPreview
-                draft={draft}
-                loading={loading}
-                onCorrect={handleCorrect}
-                onConfirm={handleConfirm}
-                onCancel={handleCancel}
-                onSelectCustomer={handleSelectCustomer}
-              />
-            )}
-
-            {/* Inline error (non-phase-breaking) */}
-            {phase !== "error" && error && (
-              <div className="bg-red-50 text-red-700 rounded-lg p-3 text-sm flex items-start gap-2">
-                <AlertCircle size={16} className="mt-0.5 shrink-0" />
-                <span>{error}</span>
-              </div>
-            )}
-          </div>
-
-          {/* Input bar (visible in idle/previewing) */}
-          {(phase === "idle" || phase === "previewing") && !loading && (
-            <div className="border-t border-[#243b53]/10 px-4 py-3 space-y-2">
-              <form
-                className="flex gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const text = transcript.trim();
-                  if (text) {
-                    handleSubmit(text);
-                    setTranscript("");
-                  }
-                }}
-              >
-                <input
-                  ref={inputRef}
-                  type="text"
-                  value={transcript}
-                  onChange={(e) => setTranscript(e.target.value)}
-                  placeholder="Type or dictate your transaction…"
-                  className="flex-1 min-h-[48px] rounded-xl border border-[#243b53]/20 px-4 text-sm text-[#102a43] placeholder:text-[#243b53]/40 focus:outline-none focus:ring-2 focus:ring-[#10b981]/40"
-                />
-                <button
-                  type="submit"
-                  disabled={!transcript.trim()}
-                  className="min-h-[48px] min-w-[48px] rounded-xl bg-[#10b981] text-white flex items-center justify-center hover:bg-[#059669] active:bg-[#047857] transition-colors disabled:opacity-50"
-                  aria-label="Send"
-                >
-                  <Send size={18} />
-                </button>
-              </form>
-              <p className="text-[11px] text-[#243b53]/40 text-center">
-                Activate Wispr Flow or type manually
-              </p>
-            </div>
-          )}
-        </div>
       </div>
-    </>
-  );
-}
 
-// ---------------------------------------------------------------------------
-// Floating Action Button – rendered separately in AppLayout
-// ---------------------------------------------------------------------------
-export function VoiceFab({ onClick }: { onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label="Open Voice Copilot"
-      className="fixed z-30 right-5 bottom-24 lg:bottom-6 w-14 h-14 rounded-full bg-[#10b981] text-white shadow-lg shadow-[#10b981]/30 flex items-center justify-center hover:bg-[#059669] active:bg-[#047857] transition-colors"
-    >
-      <Mic size={24} />
-    </button>
+      {/* Focused Dictation & Manual Input Footer */}
+      <div className="shrink-0 border-t border-navy-200/70 bg-white/95 px-3.5 py-2.5 space-y-2">
+        {/* Controls row: Focus & Dictate + Locale + Replace toggle */}
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={focusDictationInput}
+            className="min-h-[36px] px-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-1.5 hover:bg-emerald-100"
+          >
+            <Mic className="w-3.5 h-3.5" />
+            Focus & Dictate
+          </button>
+
+          <div className="flex items-center gap-2">
+            {activeDraft && (
+              <label className="flex items-center gap-1.5 text-[11px] font-medium text-navy-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={replaceMode}
+                  onChange={(e) => setReplaceMode(e.target.checked)}
+                  className="rounded border-navy-300 text-emerald-600 focus:ring-emerald-500"
+                />
+                Restate full draft
+              </label>
+            )}
+
+            <select
+              value={localePref}
+              onChange={(e) => setLocalePref(e.target.value as typeof localePref)}
+              aria-label="Preferred speech language"
+              className="text-xs border border-navy-200 rounded-lg px-2 py-1 bg-white text-navy-800 min-h-[34px]"
+            >
+              <option value="auto">Auto (EN/TE/HI)</option>
+              <option value="en-IN">English (IN)</option>
+              <option value="te-IN">తెలుగు (TE)</option>
+              <option value="hi-IN">हिन्दी (HI)</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Focused Textarea + Submit */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleTranscriptSubmit(transcript);
+          }}
+          className="flex gap-2 items-end"
+        >
+          <textarea
+            ref={inputRef}
+            rows={2}
+            value={transcript}
+            onFocus={() => {
+              if (!activeDraft && !isBusy && isOnline && uiState !== "saved") {
+                setUiState("awaiting_dictation");
+              }
+            }}
+            onChange={(e) => setTranscript(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                if (transcript.trim() && !isBusy) {
+                  handleTranscriptSubmit(transcript);
+                }
+              }
+            }}
+            placeholder={
+              activeDraft
+                ? replaceMode
+                  ? "Restate complete transaction…"
+                  : "Dictate correction, question, or 'Confirm' / 'Save చెయ్యి'…"
+                : "Dictate with Wispr Flow or type a sale, repayment, or question…"
+            }
+            disabled={isBusy}
+            className="flex-1 min-h-[52px] max-h-28 resize-none rounded-xl border border-navy-300 bg-white px-3.5 py-2.5 text-sm text-navy-900 placeholder:text-navy-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500 disabled:opacity-50"
+          />
+          <button
+            type="submit"
+            disabled={isBusy || !transcript.trim() || !isOnline}
+            className="min-h-[52px] min-w-[52px] rounded-xl bg-emerald-600 text-white flex items-center justify-center hover:bg-emerald-700 active:scale-95 transition disabled:opacity-45"
+            aria-label="Send transcript"
+          >
+            {isBusy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
+          </button>
+        </form>
+      </div>
+    </div>
   );
 }

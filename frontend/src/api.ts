@@ -1,6 +1,6 @@
 import type {
   Session, DashboardMetrics, Receipt, Customer, CustomerDetail,
-  Draft, Inquiry, Paginated, ApiError,
+  Product, Draft, Inquiry, Paginated, ApiError,
 } from "./types";
 
 class ApiClientError extends Error {
@@ -22,7 +22,12 @@ async function request<T>(method: string, path: string, body?: unknown, headers?
   if (body !== undefined) opts.body = JSON.stringify(body);
   const res = await fetch(path, opts);
   if (res.status === 204) return undefined as T;
-  const data = await res.json();
+  let data: unknown;
+  try {
+    data = await res.json();
+  } catch {
+    throw new ApiClientError(res.status, "invalid_response", "Unexpected server response.");
+  }
   if (!res.ok) {
     const err = (data as ApiError).error;
     throw new ApiClientError(res.status, err?.code || "unknown", err?.message || "Request failed");
@@ -75,15 +80,34 @@ export const api = {
   getCustomer: (id: string) => request<CustomerDetail>("GET", `/api/v1/customers/${id}`),
   createCustomer: (display_name: string) => request<Customer>("POST", "/api/v1/customers", { display_name }),
 
-  // Drafts
-  createDraft: (transcript: string) => request<Draft | Inquiry>("POST", "/api/v1/drafts", { transcript }),
+  // Products
+  getProducts: (params?: { q?: string; limit?: number }) => {
+    const sp = new URLSearchParams();
+    if (params?.q) sp.set("q", params.q);
+    if (params?.limit) sp.set("limit", String(params.limit));
+    const qs = sp.toString();
+    return request<{ items: Product[] }>("GET", `/api/v1/products${qs ? "?" + qs : ""}`);
+  },
+  createProduct: (data: { display_name: string; unit: "g" | "ml" | "count"; unit_price_paise?: number | null; aliases?: string[] }) =>
+    request<Product & { aliases: string[] }>("POST", "/api/v1/products", data),
+
+  // Drafts & Voice Intelligence
+  createDraft: (transcript: string, locale?: string) =>
+    request<Draft | Inquiry>("POST", "/api/v1/drafts", locale ? { transcript, locale } : { transcript }),
   getDraft: (id: string) => request<Draft>("GET", `/api/v1/drafts/${id}`),
-  turnDraft: (id: string, revision: number, input: { transcript?: string; customer_id?: string }) =>
-    request<Draft | (Inquiry & { draft?: Draft })>("POST", `/api/v1/drafts/${id}/turns`, { revision, ...input }),
+  turnDraft: (
+    id: string,
+    revision: number,
+    input: { transcript?: string; customer_id?: string; product_id?: string; replace?: boolean },
+  ) => request<Draft | (Inquiry & { draft?: Draft })>("POST", `/api/v1/drafts/${id}/turns`, { revision, ...input }),
   cancelDraft: (id: string, revision: number) =>
     request<Draft>("POST", `/api/v1/drafts/${id}/cancel`, { revision }),
-  confirmDraft: (id: string, revision: number, approval: { source: "button" | "transcript"; text?: string }, idempotencyKey: string) =>
-    request<Receipt>("POST", `/api/v1/drafts/${id}/confirm`, { revision, approval }, { "Idempotency-Key": idempotencyKey }),
+  confirmDraft: (
+    id: string,
+    revision: number,
+    approval: { source: "button" | "transcript"; text?: string },
+    idempotencyKey: string,
+  ) => request<Receipt>("POST", `/api/v1/drafts/${id}/confirm`, { revision, approval }, { "Idempotency-Key": idempotencyKey }),
 };
 
 export { ApiClientError };

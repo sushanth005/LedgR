@@ -8,6 +8,31 @@ export interface Session {
   user_id: string | null;
 }
 
+export interface Speech {
+  text: string;
+  locale: string;
+}
+
+export interface Product {
+  id: string;
+  display_name: string;
+  unit: "g" | "ml" | "count";
+  unit_price_paise: number | null;
+  quantity?: number | null;
+}
+
+export interface ProductQuantity {
+  quantity: number;
+  unit: "g" | "ml" | "count";
+}
+
+export interface ProductSnapshot {
+  id: string;
+  display_name: string;
+  unit: "g" | "ml" | "count";
+  quantity: number | null;
+}
+
 export interface DashboardMetrics {
   from: string;
   to: string;
@@ -36,6 +61,8 @@ export interface Receipt {
   credit_paise: number;
   occurred_at: string;
   payments: Payment[];
+  product?: ProductSnapshot;
+  speech?: Speech;
 }
 
 export interface Customer {
@@ -54,22 +81,63 @@ export interface Draft {
   id: string;
   revision: number;
   status: "clarification_required" | "awaiting_confirmation" | "cancelled" | "committed" | "expired";
-  intent: string;
+  intent: "sale" | "repayment" | "expense";
   customer_id: string | null;
   customer_name?: string;
-  total_paise: number;
+  total_paise: number | null;
   cash_paise: number;
   upi_paise: number;
   credit_paise: number;
   clarification: string | null;
+  clarification_code?: string | null;
   candidate_customers: Array<{ id: string; display_name: string }>;
+  product?: Product | null;
+  candidate_products?: Product[];
+  product_quantity?: ProductQuantity | null;
+  speech?: Speech;
+}
+
+export interface InquiryProductMetric {
+  id: string;
+  display_name: string;
+  unit: "g" | "ml" | "count";
+  quantity: number;
+  sales_paise: number;
+}
+
+export interface InquiryData {
+  // Dashboard / metric queries
+  from?: string;
+  to?: string;
+  timezone?: string;
+  sales_paise?: number;
+  cash_collected_paise?: number;
+  upi_collected_paise?: number;
+  upi_pending_paise?: number;
+  expenses_paise?: number;
+  outstanding_paise?: number;
+  net_cash_paise?: number;
+  // compare_sales
+  current?: DashboardMetrics;
+  previous?: DashboardMetrics;
+  // outstanding_credit / highest_credit / customer_history
+  customers?: Customer[];
+  customer?: Customer;
+  transactions?: Receipt[];
+  // product_price
+  product?: Product;
+  // top_products
+  products?: InquiryProductMetric[];
 }
 
 export interface Inquiry {
   kind: "inquiry";
   intent: string;
   message: string;
-  data?: DashboardMetrics;
+  speech?: Speech;
+  data?: InquiryData;
+  candidate_customers?: Array<{ id: string; display_name: string }>;
+  candidate_products?: Product[];
   draft?: Draft;
 }
 

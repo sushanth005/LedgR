@@ -95,3 +95,27 @@ Added a workspace-scoped catalog with multilingual product aliases, regional qua
 Added draft restatements, short clarification answers, exact spoken cancellation, read-only business questions and localized speech responses. Existing confirmation requests and idempotent replay remain compatible. Fixed a stock-question phrase that originally fell through to the generic inquiry response. No frontend or dependency changes.
 
 All 21 backend tests passed, including upgrade of a pending legacy draft and rollback of a product-linked sale. The isolated Docker smoke passed startup, product sale, speech response, replay and product ranking. Antigravity's integration steps are in docs/API_REFERENCE.md. Live dictation and stock tracking remain pending.
+
+## 2026-11-29 — P5-T01, P7-T01, P8-T01(partial) Phase 4 frontend voice widget & integration
+
+Replaced the preliminary Phase 3 voice modal with a movable, expandable, semi-transparent floating voice copilot integrated with the Phase 4 backend intelligence contract and automatic UI refresh.
+
+### New files
+- `frontend/src/contexts/WorkspaceContext.tsx` — Shared `refreshVersion`, `triggerRefresh()`, `openVoice(prefill?)`, and `closeVoice()` context across all authenticated pages.
+- `frontend/src/lib/wisprFlow.ts` — Verified official Wispr Flow platform guidance (`Ctrl + Win` / `Ctrl + Win + Space` on Windows, `Fn` / `Fn + Space` on macOS, Flow Keyboard / Bubble on Android/iOS) and multilingual sample transcripts.
+- `frontend/src/lib/tts.ts` — Opt-in Web Speech `speechSynthesis` playback helper (`en-IN`, `hi-IN`, `te-IN`) with mute/replay controls and honest missing-voice visual fallback.
+- `frontend/src/lib/draftStorage.ts` — Workspace-scoped IndexedDB persistence (`ledgr_voice_recovery`) for active draft IDs, unsent transcript text, conversation feed, and interrupted confirmation `Idempotency-Key` payloads, plus `localStorage` widget position and TTS state.
+- `frontend/src/components/voice/DraftPreviewCard.tsx` — Extracted transaction preview card with validated/pending status badges, product + regional quantity badges, customer/product/payment clarification selectors, restatement helper, explicit confirmation and cancellation controls.
+- `frontend/src/components/voice/InquiryCard.tsx` — Structured read-only query result card for sales/cash/expenses, week-over-week comparison, outstanding credit rankings, customer history, catalog prices, top products, and ambiguous query candidate chips.
+
+### Modified files
+- `frontend/src/types.ts`, `frontend/src/api.ts`, `frontend/src/lib/utils.ts` — Updated types and API client for Phase 4 drafts (`clarification_code`, `product`, `candidate_products`, `product_quantity`, `speech`, `locale`, `replace`), inquiries, and products; added `formatQuantity()` and `isExplicitApprovalPhrase()` normalization matching backend `parser.py`; fixed `kindLabel()` for payment methods.
+- `frontend/src/components/VoiceCopilot.tsx` — Implemented pointer-draggable `VoiceFab` + `VoiceCopilot` panel with viewport `ResizeObserver` clamping, compact/expanded toggle, semi-transparent glass styling, all 10 interaction states, single focused `<textarea>` routing edits/cancellations/queries to `/turns` and explicit affirmative commands (`Confirm`, `Save చెయ్యి`, `हाँ सेव करो`, etc.) to `/confirm`, `stale_draft` recovery, lost-confirm idempotency replay, and auto-collapse + `triggerRefresh()` on commit.
+- `frontend/src/components/AppLayout.tsx`, `frontend/src/components/BottomNav.tsx` — Connected `WorkspaceProvider` and implemented functional mobile `More` menu sheet with workspace info and Logout.
+- `frontend/src/pages/DashboardPage.tsx`, `TransactionsPage.tsx`, `CustomersPage.tsx`, `CustomerDetailPage.tsx`, `RegisterPage.tsx` — Wired `refreshVersion` auto-refresh, connected quick-action buttons to `openVoice()`, fixed `TransactionsPage` filter chips (`All`/`Cash`/`UPI`/`Credit`) to match backend `method` contract (preventing 422 errors), added accessible `role="dialog"` receipt modal, displayed product snapshots and pending UPI verification labels, removed nested `<main>` tags, disabled Recharts bar animation delay, and aligned registration password `minLength={8}`.
+
+### Verification
+- `python -m unittest discover -s tests -v`: 21/21 backend tests passed (2.338s).
+- `npx tsc --noEmit` & `npx vite build`: 0 TypeScript errors; production bundle built (`dist/`).
+- `docker compose up -d --build --wait`: both services built and healthy on `http://localhost:3000`.
+- Chromium E2E verified Welcome/Demo, movable/expandable semi-transparent Voice Copilot, flagship Telugu split sale + 2 corrections + spoken confirmation, Sugar 250g sale + cancel, Hindi repayment + clarification + confirm, read-only queries, persistent unfinished draft across `page.reload()`, auto-refresh across Dashboard/Transactions/Customers, and `1280x800` + `390x844` responsive layouts. Live physical Wispr Flow microphone dictation, audible `te-IN` TTS playback, and offline network-drop simulation remain pending on a configured host device.

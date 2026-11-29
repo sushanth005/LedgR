@@ -1,11 +1,13 @@
 import React from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Mic, User } from "lucide-react";
+import { ArrowLeft, Mic, User, Package } from "lucide-react";
 import { api } from "@/api";
 import { useApi } from "@/hooks/useApi";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
 import {
   formatPaiseShort,
   formatDateTime,
+  formatQuantity,
   kindLabel,
   kindColor,
 } from "@/lib/utils";
@@ -25,11 +27,19 @@ function TxCard({ tx }: { tx: Receipt }) {
     <div className="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-100">
       {/* Kind + total */}
       <div className="flex items-center justify-between gap-2">
-        <span
-          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${kindColor(tx.kind)}`}
-        >
-          {kindLabel(tx.kind)}
-        </span>
+        <div className="flex items-center gap-2 flex-wrap">
+          <span
+            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${kindColor(tx.kind)}`}
+          >
+            {kindLabel(tx.kind)}
+          </span>
+          {tx.product && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+              <Package className="w-3 h-3 text-emerald-600" />
+              {tx.product.display_name} • {formatQuantity(tx.product.quantity, tx.product.unit)}
+            </span>
+          )}
+        </div>
         <span className="text-lg font-bold text-[#102a43]">
           {formatPaiseShort(tx.total_paise)}
         </span>
@@ -65,10 +75,11 @@ function TxCard({ tx }: { tx: Receipt }) {
 export function CustomerDetailPage() {
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
+  const { refreshVersion, openVoice } = useWorkspace();
 
   const { data: customer, loading, error, refetch } = useApi(
     () => api.getCustomer(id!),
-    [id],
+    [id, refreshVersion],
   );
 
   /* ---- Loading ---- */
@@ -106,7 +117,7 @@ export function CustomerDetailPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-lg px-4 -mt-3 space-y-4">
+      <div className="mx-auto max-w-lg px-4 -mt-3 space-y-4">
         {/* Outstanding balance card */}
         <section
           className={`rounded-xl p-5 shadow-sm ring-1 ${
@@ -141,7 +152,7 @@ export function CustomerDetailPage() {
         {hasBalance && (
           <button
             type="button"
-            onClick={() => navigate("/voice?mode=payment")}
+            onClick={() => openVoice(`${customer.display_name} repayment ₹`)}
             className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-3 text-base font-semibold text-white shadow-sm active:scale-95 transition-transform"
           >
             <Mic className="h-5 w-5" />
@@ -188,7 +199,7 @@ export function CustomerDetailPage() {
             </div>
           )}
         </section>
-      </main>
+      </div>
     </div>
   );
 }

@@ -1,18 +1,13 @@
 import { useState } from "react";
-import { Outlet, useOutletContext } from "react-router-dom";
+import { Outlet } from "react-router-dom";
+import { WorkspaceProvider, useWorkspace } from "@/contexts/WorkspaceContext";
 import Sidebar from "./Sidebar";
 import BottomNav from "./BottomNav";
 import VoiceCopilot, { VoiceFab } from "./VoiceCopilot";
 
-interface VoiceContext {
-  openVoice: () => void;
-}
-
-export function AppLayout() {
-  const [voiceOpen, setVoiceOpen] = useState(false);
-
-  const openVoice = () => setVoiceOpen(true);
-  const closeVoice = () => setVoiceOpen(false);
+function AppShell() {
+  const { voiceOpen, openVoice, closeVoice } = useWorkspace();
+  const [hasActiveDraft, setHasActiveDraft] = useState(false);
 
   return (
     <div className="min-h-screen bg-navy-50">
@@ -22,20 +17,28 @@ export function AppLayout() {
       {/* Main Content */}
       <main className="lg:ml-64 min-h-screen">
         <div className="max-w-4xl mx-auto px-4 py-6 sm:px-6 lg:px-8">
-          <Outlet context={{ openVoice } satisfies VoiceContext} />
+          <Outlet />
         </div>
       </main>
 
-      {/* Voice Copilot FAB + Panel */}
-      {!voiceOpen && <VoiceFab onClick={openVoice} />}
-      <VoiceCopilot open={voiceOpen} onClose={closeVoice} />
+      {/* Movable Semi-Transparent Floating Voice Copilot */}
+      {!voiceOpen && <VoiceFab onClick={() => openVoice()} hasActiveDraft={hasActiveDraft} />}
+      <VoiceCopilot
+        open={voiceOpen}
+        onClose={closeVoice}
+        onDraftPresenceChange={setHasActiveDraft}
+      />
 
       {/* Mobile Bottom Nav */}
-      <BottomNav onVoiceOpen={openVoice} />
+      <BottomNav onVoiceOpen={() => openVoice()} />
     </div>
   );
 }
 
-export function useVoice(): VoiceContext {
-  return useOutletContext<VoiceContext>();
+export function AppLayout() {
+  return (
+    <WorkspaceProvider>
+      <AppShell />
+    </WorkspaceProvider>
+  );
 }

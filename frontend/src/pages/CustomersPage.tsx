@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { api } from "@/api";
 import { useApi } from "@/hooks/useApi";
+import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { formatPaiseShort } from "@/lib/utils";
 import type { Customer, Paginated } from "@/types";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
@@ -153,13 +154,14 @@ function AddCustomerForm({ onCreated, onCancel }: AddFormProps) {
 
 export function CustomersPage() {
   const navigate = useNavigate();
+  const { refreshVersion } = useWorkspace();
   const [searchTerm, setSearchTerm] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [allItems, setAllItems] = useState<Customer[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
-  const debounceRef = useRef<ReturnType<typeof setTimeout>>();
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   // Debounce search
   useEffect(() => {
@@ -173,7 +175,7 @@ export function CustomersPage() {
   const fetchParams = debouncedSearch ? { q: debouncedSearch } : {};
   const { data, loading, error, refetch } = useApi(
     () => api.getCustomers(fetchParams),
-    [debouncedSearch],
+    [debouncedSearch, refreshVersion],
   );
 
   // Sync data
@@ -239,7 +241,7 @@ export function CustomersPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-lg px-4 -mt-2 space-y-3 pt-3">
+      <div className="mx-auto max-w-lg px-4 -mt-2 space-y-3 pt-3">
         {/* Add customer form */}
         {showAddForm && (
           <AddCustomerForm
@@ -299,7 +301,7 @@ export function CustomersPage() {
             )}
           </div>
         )}
-      </main>
+      </div>
     </div>
   );
 }

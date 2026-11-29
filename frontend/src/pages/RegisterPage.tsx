@@ -32,7 +32,7 @@ export function RegisterPage() {
     form.business_name.trim() &&
     form.category &&
     form.email.trim() &&
-    form.password.length >= 6;
+    form.password.length >= 8;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -171,9 +171,9 @@ export function RegisterPage() {
               type="password"
               value={form.password}
               onChange={(e) => update("password", e.target.value)}
-              placeholder="Min 6 characters"
+              placeholder="Min 8 characters"
               required
-              minLength={6}
+              minLength={8}
               autoComplete="new-password"
               className="mt-1 w-full min-h-[48px] rounded-xl border border-slate-300 px-4 py-2.5 text-base text-[#102a43] placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-100"
             />
