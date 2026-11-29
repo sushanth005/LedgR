@@ -3,11 +3,11 @@ from datetime import timedelta
 from sqlalchemy import and_, func, select
 
 from .accounting import receipt
-from .catalog import match_products
-from .common import normalized
+from .catalog import PRODUCT_COLUMNS, match_products
+from .common import normalized, scoped
 from .customer_api import customer_query
 from .parser import customer_matches, has, inquiry
-from .product_schema import transaction_products
+from .product_schema import products, transaction_products
 from .reports import boundaries, business_today, dashboard
 from .schema import customers, transactions
 from .voice_text import speak
@@ -76,7 +76,7 @@ def date_range(today, period):
     return today, today
 
 
-def answer(connection, business, transcript, query, lang):
+def answer(connection, business, transcript, query, lang, *, customer_id=None, product_id=None):
     intent, scope = query
     result = {"kind": "inquiry", "intent": intent}
     business_id = business["id"]
@@ -109,7 +109,11 @@ def answer(connection, business, transcript, query, lang):
         result["data"] = {"current": current, "previous": prior}
         phrase, values = "compare", {"paise": current["sales_paise"], "prior_paise": prior["sales_paise"]}
     elif intent in {"outstanding_credit", "highest_credit", "customer_history"}:
-        matches = customer_matches(connection, business_id, transcript)
+        if customer_id:
+            selected = scoped(connection, customers, business_id, str(customer_id))
+            matches = [{"id": selected["id"], "display_name": selected["display_name"]}]
+        else:
+            matches = customer_matches(connection, business_id, transcript) if intent != "highest_credit" else []
         if len(matches) > 1 or (not matches and intent == "customer_history"):
             result["candidate_customers"] = matches
             phrase, values = "select", {"entity": "customer"}
@@ -141,7 +145,11 @@ def answer(connection, business, transcript, query, lang):
                 result["data"]["customer"] = top
                 phrase, values = "customer_credit", {"name": top["display_name"], "paise": top["outstanding_paise"]}
     elif intent == "product_price":
-        matches = match_products(connection, business_id, transcript)
+        if product_id:
+            product = scoped(connection, products, business_id, str(product_id))
+            matches = [{column.key: product[column.key] for column in PRODUCT_COLUMNS}]
+        else:
+            matches = match_products(connection, business_id, transcript)
         if len(matches) == 1:
             product = matches[0]
             result["data"] = {"product": product}

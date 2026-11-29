@@ -6,7 +6,7 @@ LedgR provides voice-first bookkeeping for Indian micro-businesses, initially Te
 
 ## B. Current development snapshot
 
-Verified 29 November 2026, 22:15 IST. Phase 4 frontend voice interaction, Wispr Flow integration guidance, browser TTS, IndexedDB unfinished-draft persistence and automatic dashboard/history/customer refresh are complete and running on `http://localhost:3000` via Docker Compose. Checkout is `main` at `90e3f4e` with uncommitted Phase 4 frontend and documentation updates ready for final end-to-end verification (`P9-T01`) and submission (`P9-T02`).
+Verified 29 November 2026, 22:26 IST. Automated Phase 4 acceptance passed on the isolated Compose instance at http://127.0.0.1:3031. Phase 4 remains open for live microphone dictation and audible regional TTS. Checkout is main at 0a9ac7d with uncommitted integration fixes, tests and documentation. The regular site and ledger on port 3000 were left intact.
 
 ## C. Current technology stack
 
@@ -49,7 +49,7 @@ Python 3.13 in Docker, FastAPI, Pydantic, SQLAlchemy Core 2.0.45, Alembic 1.17.2
 | Browser TTS (`speech.text` / `speech.locale`) | IMPLEMENTED_UNTESTED | Wired `window.speechSynthesis` with mute/replay and honest missing-voice visual fallback; headless Linux/CI/desktop lacked `te-IN` OS TTS voice (visual fallback verified) |
 | Persistent unfinished drafts (IndexedDB) | TESTED | Browser verified `Ramesh bill ₹120 cash` persisted across `page.reload()` with amber indicator dot on floating pill and full draft restoration |
 | Auto-refresh across Dashboard, Transactions & Customers | TESTED | Browser verified immediate Dashboard, Recharts bar chart, Transactions list/receipt modal and Customer detail updates after confirmation |
-| Offline detection & interrupted-confirm replay | IMPLEMENTED_UNTESTED | Implemented `navigator.onLine` offline banner + IndexedDB `pendingConfirmation` replay with preserved `Idempotency-Key`; automated browser offline/disconnect fault injection pending in `P8-T01`/`P9-T01` |
+| Offline detection and interrupted-confirm replay | TESTED | Browser verified offline controls, failed draft restore retry, stale revision refresh, and exact-key replay after a lost commit response and reload. |
 | Responsive mobile bottom nav & desktop sidebar | TESTED | Browser verified `1280x800` desktop sidebar and `390x844` mobile bottom nav with zero horizontal overflow |
 | Stock tracking, multi-item sales, reversals, SMS reconciliation, advanced reporting | DEFERRED | See roadmap |
 | Native Android, advanced offline recognition and cloud sync | DEFERRED | Finale |
@@ -75,7 +75,7 @@ Implemented screens: `WelcomePage`, `LoginPage`, `RegisterPage`, `DashboardPage`
 Verified against official Wispr Flow Help Center documentation (`https://docs.wisprflow.ai/articles/6409258247-starting-your-first-dictation`):
 - Wispr Flow runs as a client application on Windows, macOS, Android and iOS, inserting transcribed speech into whichever editable input field is currently focused.
 - Officially documented shortcuts: **Windows** push-to-talk `Ctrl + Win`, hands-free `Ctrl + Win + Space`; **macOS** push-to-talk `Fn`, hands-free `Fn + Space`; **Android / iOS** Wispr Flow keyboard or floating Flow Bubble.
-- No public REST API, browser JS SDK or programmatic mic-trigger endpoint exists; LedgR therefore focuses the `<textarea>`, displays OS-specific shortcut instructions, avoids fake recording indicators, and provides manual typing/paste plus sample transcripts as fallback.
+- LedgR focuses a textarea for documented client insertion and supplies OS guidance, manual typing or paste, and sample transcripts. It uses no Wispr service endpoint or programmatic recording trigger.
 - Live physical microphone dictation via an installed Wispr Flow client and audible `te-IN` TTS playback remain pending on a host device with microphone permissions, Wispr Flow login, and regional TTS voices installed.
 
 ## K. Configuration and environment
@@ -91,14 +91,13 @@ Compose starts with `docker compose up -d --build --wait` and no `.env`. `LEDGR_
 
 ## M. Work in progress
 
-Phase 4 frontend voice interaction and integration are complete. No partial edits remain; the workspace is ready for final end-to-end acceptance (`P9-T01`) and live-device Wispr Flow / TTS verification (`P3-T01`).
+P4-T04 automated acceptance is complete. The physical-device gate is still open. Windows lists Wispr Flow in the Start menu, but microphone capture, client sign-in and audible regional TTS were not verified. The configured isolated stack is available on port 3031.
 
 ## N. Pending tasks
 
-1. `P3-T01` live device verification: dictate with installed Wispr Flow client + test audible `te-IN`/`hi-IN` TTS on a configured device.
-2. `P8-T01` offline fault-injection verification: test browser offline/network-drop recovery & duplicate confirm replay in browser automation.
-3. `P9-T01` final acceptance suite, `docs/ACCOUNTING.md`, `docs/SECURITY.md`, `docs/DEPENDENCIES.md`, `docs/ROADMAP.md`, `README.md`, and clean-clone `docker compose down -v && docker compose up --build`.
-4. `P9-T02` pitch PDF, demo video, and GitHub submission.
+1. P3-T01 and P4-T04 require actual Wispr microphone insertion and audible Telugu/Hindi TTS. Record evidence with the checklist in docs/TEST_REPORT.md before closing Phase 4.
+2. P9-T01 completes release acceptance and documentation. Reuse the isolated Compose suite and retain the existing merchant volume.
+3. P9-T02 covers the pitch PDF, demo video and GitHub submission.
 
 ## O. Known bugs and blockers
 
@@ -113,7 +112,8 @@ Phase 4 frontend voice interaction and integration are complete. No partial edit
 - **PASS**: `npx tsc --noEmit` (0 errors) and `npx vite build` (`dist/` built in 4.96s) in `frontend/`.
 - **PASS**: `docker compose up -d --build --wait` (both `ledgr-backend-1` and `ledgr-frontend-1` healthy on `http://localhost:3000`, `GET /api/health` -> `{"status":"ok"}`, `GET /` -> HTTP 200).
 - **PASS**: Automated headless Chromium browser E2E against `http://localhost:3000` (Welcome/Demo, movable/expandable semi-transparent Voice Copilot, flagship Telugu split sale + 2 corrections + spoken confirmation `Save చెయ్యి`, Telugu sugar quantity sale + cancellation, Hindi repayment + clarification + button confirmation, Today sales & Ramesh credit queries, persistent unfinished draft across `page.reload()`, auto-refresh of Dashboard + Recharts + Transactions + Customers, `1280x800` desktop & `390x844` mobile layouts).
-- **NOT_RUN**: Live physical microphone dictation with installed Wispr Flow app, audible `te-IN` device TTS, and browser offline/network-drop fault injection. See `docs/TEST_REPORT.md`.
+- **Current PASS**. All 22 backend tests and TypeScript check passed. The Vite Docker build passed with its bundle-size warning. The Playwright suite passed at 1280×800 and 390×844, including stale error recovery, offline draft restore, lost-response exact replay and persisted totals after recreation.
+- **NOT_RUN**. Live microphone dictation and actual device playback. See docs/TEST_REPORT.md.
 
 ## Q. Architectural decisions
 
@@ -127,10 +127,9 @@ Built movable/expandable/semi-transparent `VoiceCopilot`, `DraftPreviewCard`, `I
 
 ## S. Exact next steps
 
-1. Verify `http://localhost:3000` with live Wispr Flow dictation (`Ctrl + Win` on Windows or `Fn` on Mac) and a host with `te-IN` / `hi-IN` TTS voices installed (`P3-T01`), recording OS/browser/phrase evidence in `docs/TEST_REPORT.md`.
-2. Execute browser offline / network-drop confirmation retry verification (`P8-T01`) and clean-clone `docker compose down -v && docker compose up --build` acceptance script (`P9-T01`).
-3. Author final submission docs (`README.md`, `docs/ACCOUNTING.md`, `docs/SECURITY.md`, `docs/DEPENDENCIES.md`, `docs/ROADMAP.md`) and produce demo video + pitch deck (`P9-T02`).
+1. Follow the manual acceptance checklist in docs/TEST_REPORT.md against the isolated stack at http://127.0.0.1:3031 with a fresh demo. Test Wispr dictation and audible locale voices, and record the OS, browser, phrases, actual inserted strings and playback evidence.
+2. Update P3-T01 and P4-T04 only after the device checks pass. Then continue release acceptance and submission.
 
 ## T. Handover summary
 
-Both backend (revision 0002, 21 tests passing) and Phase 4 frontend (movable/expandable floating voice copilot, Wispr Flow guidance, browser TTS, IndexedDB draft recovery, auto-refreshing dashboard/history/customers) are integrated, built, running on `http://localhost:3000` via Docker Compose, and verified in Chromium E2E across desktop and mobile viewports. Preserve server-side integer-paise accounting, workspace isolation, exact revision approval, and truthful Wispr Flow / TTS status reporting during final `P9-T01` acceptance and submission.
+Browser-to-ledger acceptance passed in isolated Compose, including the network-loss paths. Targeted fixes retain unsent text and pending approvals, preserve other legs of a split repayment, and resolve query candidates through scoped IDs. Phase 4 remains open until actual microphone dictation and audible TTS are witnessed.

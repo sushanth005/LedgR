@@ -22,7 +22,7 @@ export function findVoiceForLocale(locale: string): { voice: SpeechSynthesisVoic
   const exact = voices.find((v) => v.lang.toLowerCase() === target);
   if (exact) return { voice: exact, voicesLoaded: true };
 
-  const prefix = voices.find((v) => v.lang.toLowerCase().startsWith(base));
+  const prefix = voices.find((v) => v.lang.toLowerCase().split("-")[0] === base);
   if (prefix) return { voice: prefix, voicesLoaded: true };
 
   return { voice: null, voicesLoaded: true };
@@ -53,8 +53,8 @@ export function speakUtterance(
     };
   }
 
-  const { voice, voicesLoaded } = findVoiceForLocale(locale);
-  if (voicesLoaded && !voice) {
+  const { voice } = findVoiceForLocale(locale);
+  if (!voice) {
     return {
       status: "unavailable_voice",
       note: `No ${locale} speech voice available on this device; shown visually.`,
@@ -65,10 +65,12 @@ export function speakUtterance(
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = locale;
-    if (voice) utterance.voice = voice;
+    utterance.voice = voice;
     utterance.rate = 0.98;
-    utterance.onerror = () => {
-      onUnavailable?.(`Voice playback unavailable for ${locale}; shown visually.`);
+    utterance.onerror = (event) => {
+      if (event.error !== "canceled" && event.error !== "interrupted") {
+        onUnavailable?.(`Voice playback unavailable for ${locale}; shown visually.`);
+      }
     };
     window.speechSynthesis.speak(utterance);
     return { status: "spoken" };

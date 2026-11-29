@@ -96,12 +96,17 @@ class VoiceTest(TestCase):
         self.assertEqual({product["id"] for product in draft["candidate_products"]}, {first["id"], second["id"]})
         query = self.post("/drafts", {"transcript": "How much is the price of coffee?"}, 200)
         self.assertEqual(len(query["candidate_products"]), 2)
+        chosen = self.post("/drafts", {"transcript": "What is the product price?",
+                                      "query_product_id": second["id"]}, 200)
+        self.assertEqual(chosen["data"]["product"]["id"], second["id"])
         price = self.post("/drafts", {"transcript": "Coffee Beans price?", "locale": "hi"}, 200)
         self.assertEqual(price["data"]["product"]["unit_price_paise"], 130)
         self.assertEqual(price["speech"]["locale"], "hi-IN")
         foreign = TestClient(self.app)
         foreign.post(API + "/auth/demo", json={})
         other = foreign.post(API + "/products", json={"display_name": "Private Catalog", "unit": "count"}).json()
+        self.post("/drafts", {"transcript": "What is the product price?", "query_product_id": other["id"]}, 404)
+        self.post("/drafts", {"transcript": "Sale ₹50 cash", "query_product_id": second["id"]}, 422)
         self.post(f"/drafts/{draft['id']}/turns", {"revision": 1, "product_id": other["id"]}, 404)
         draft = self.turn(draft, product_id=second["id"])
         self.assertEqual(draft["product"]["quantity"], 100)
@@ -162,6 +167,19 @@ class VoiceTest(TestCase):
                 draft = self.draft(transcript, "clarification_required")
                 self.assertEqual(self.confirm(draft, "malformed", 409)["error"]["code"], "draft_not_ready")
         self.assertEqual(self.count(transactions), 0)
+
+    def test_repayment_correction_preserves_the_other_payment_leg(self):
+        sale = self.draft("Ramesh bill ₹100 credit")
+        self.confirm(sale, "credit-sale")
+        original = self.draft("Ramesh repayment total ₹80, cash ₹50, UPI ₹30")
+        changed = self.turn(original, transcript="Cash ₹40")
+        self.assertEqual((changed["cash_paise"], changed["upi_paise"]), (4000, 3000))
+        self.assertEqual(changed["clarification_code"], "invalid_split")
+        changed = self.turn(changed, transcript="Total ₹70")
+        repayment = self.confirm(changed, "split-repayment")
+        self.assertEqual([leg["amount_paise"] for leg in repayment["payments"]], [4000, 3000])
+        summary = self.client.get(API + "/dashboard").json()
+        self.assertEqual((summary["sales_paise"], summary["outstanding_paise"]), (10000, 3000))
 
     def test_product_commit_rolls_back_and_expired_draft_cannot_commit(self):
         draft = self.draft("sale 1 kg Sugar ₹50 cash")

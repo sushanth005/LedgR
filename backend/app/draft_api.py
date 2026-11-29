@@ -23,6 +23,8 @@ OPERATION = "confirm_draft"
 class Transcript(Input):
     transcript: str = Field(min_length=1, max_length=1000)
     locale: Literal["en", "en-IN", "hi", "hi-IN", "te", "te-IN"] | None = None
+    query_customer_id: UUID | None = None
+    query_product_id: UUID | None = None
 
 
 class Revision(Input):
@@ -107,11 +109,17 @@ def create(data: Transcript, request: Request, response: Response):
     engine = request.app.state.engine
     lang = language(data.transcript, data.locale)
     if query := classify_query(data.transcript):
+        if ((data.query_customer_id and query[0] not in {"outstanding_credit", "customer_history"})
+                or (data.query_product_id and query[0] != "product_price")):
+            raise Problem(422, "invalid_query_selection", "Select a record for the matching business query.")
         with engine.connect() as connection:
             connection.exec_driver_sql("BEGIN")
             business = identity(connection, request)
             response.status_code = 200
-            return answer(connection, business, data.transcript, query, lang)
+            return answer(connection, business, data.transcript, query, lang,
+                          customer_id=data.query_customer_id, product_id=data.query_product_id)
+    if data.query_customer_id or data.query_product_id:
+        raise Problem(422, "invalid_query_selection", "Select a record for the matching business query.")
     with write(engine) as connection:
         business = identity(connection, request)
         payload = parse_new(connection, business["id"], data.transcript)

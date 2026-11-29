@@ -10,7 +10,7 @@ Implemented Round 2 API. Business operations use /api/v1 and JSON. Same-origin c
 | POST /api/v1/auth/demo | Empty object | 201 Session and Set-Cookie for fresh demo workspace |
 | GET /api/v1/auth/session | None | 200 Session |
 | POST /api/v1/auth/logout | None | 204 and expired cookie |
-| POST /api/v1/drafts | transcript, optional locale | 201 Draft for a transaction or 200 Inquiry for a query or unsupported input |
+| POST /api/v1/drafts | transcript, optional locale and read-only query selector | 201 Draft for a transaction or 200 Inquiry for a query or unsupported input |
 | GET /api/v1/drafts/{id} | None | 200 Draft |
 | POST /api/v1/drafts/{id}/turns | revision, exactly one of transcript, customer_id, product_id. Optional replace for transcript. | 200 revised or cancelled Draft, or read-only Inquiry with current Draft unchanged |
 | POST /api/v1/drafts/{id}/confirm | Idempotency-Key header; revision, approval | 201 Receipt; exact replay returns 200 with the same Receipt |
@@ -76,6 +76,8 @@ For an explicit UI click send `{"revision":2,"approval":{"source":"button"}}`. A
 ### Read-only responses
 
 An Inquiry carries kind=inquiry, intent, message and speech. A read-only turn also returns the unchanged draft. Render message or the structured data for the given intent. Candidate arrays can be present if the query needs a more specific name. Re-submit the question with a unique name or alias.
+
+For a candidate button, POST the question to /api/v1/drafts with one selected ID. Use query_customer_id for customer history or credit and query_product_id for catalog price. The backend rejects selectors on transaction requests and returns 404 for records from another workspace. This call returns a read-only result and keeps any open transaction draft unchanged.
 
 | Question family | Data |
 |---|---|

@@ -4,7 +4,7 @@ import type { Inquiry } from "@/types";
 
 interface InquiryCardProps {
   inquiry: Inquiry;
-  onSelectQueryCandidate?: (name: string) => void;
+  onSelectQueryCandidate?: (id: string) => void;
   onReplaySpeech?: (text: string, locale: string) => void;
 }
 
@@ -38,7 +38,7 @@ export function InquiryCard({ inquiry, onSelectQueryCandidate, onReplaySpeech }:
             <button
               key={c.id}
               type="button"
-              onClick={() => onSelectQueryCandidate(c.display_name)}
+              onClick={() => onSelectQueryCandidate(c.id)}
               className="min-h-[40px] px-3 py-1.5 rounded-lg bg-white border border-navy-200 text-xs font-semibold text-navy-900 hover:bg-emerald-50 hover:border-emerald-300"
             >
               {c.display_name}
@@ -53,7 +53,7 @@ export function InquiryCard({ inquiry, onSelectQueryCandidate, onReplaySpeech }:
             <button
               key={p.id}
               type="button"
-              onClick={() => onSelectQueryCandidate(p.display_name)}
+              onClick={() => onSelectQueryCandidate(p.id)}
               className="min-h-[40px] px-3 py-1.5 rounded-lg bg-white border border-navy-200 text-xs font-semibold text-navy-900 hover:bg-emerald-50 hover:border-emerald-300"
             >
               {p.display_name} ({p.unit})

@@ -257,7 +257,8 @@ def correction(connection, business_id, payload, transcript):
                             amounts[method] = amount
                             break
                 amounts[field] = amount
-            elif field in {"cash", "upi"} and payload["intent"] != "sale":
+            elif (field in {"cash", "upi"} and payload["intent"] != "sale"
+                  and payload.get("single_tender") and not amounts.get(field)):
                 amounts.update(cash=0, upi=0)
                 amounts[field] = amount
             else:

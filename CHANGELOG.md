@@ -119,3 +119,9 @@ Replaced the preliminary Phase 3 voice modal with a movable, expandable, semi-tr
 - `npx tsc --noEmit` & `npx vite build`: 0 TypeScript errors; production bundle built (`dist/`).
 - `docker compose up -d --build --wait`: both services built and healthy on `http://localhost:3000`.
 - Chromium E2E verified Welcome/Demo, movable/expandable semi-transparent Voice Copilot, flagship Telugu split sale + 2 corrections + spoken confirmation, Sugar 250g sale + cancel, Hindi repayment + clarification + confirm, read-only queries, persistent unfinished draft across `page.reload()`, auto-refresh across Dashboard/Transactions/Customers, and `1280x800` + `390x844` responsive layouts. Live physical Wispr Flow microphone dictation, audible `te-IN` TTS playback, and offline network-drop simulation remain pending on a configured host device.
+
+## 2026-11-29 — P4-T04 integrated acceptance and fixes
+
+- Preserved submitted text until parsing succeeds and retained draft references through failed restore requests. Persisted the exact approval before sending it and kept draft actions disabled while its outcome was unknown. Fixed delayed focus overwriting the saved state.
+- Corrected split repayment edits so changing one tender preserves the other. Added scoped query candidate selection that leaves an open transaction draft unchanged. TTS now waits for a matching language voice and renders a visual fallback when none is available.
+- Added the repeatable voice browser suite and split repayment regression test. All 22 backend tests, TypeScript, keyless Compose build, desktop/mobile browser acceptance and persistence after recreation passed. Live microphone insertion and audible regional voice remain the Phase 4 acceptance gate. No schema or production dependency changes.

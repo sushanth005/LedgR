@@ -92,8 +92,8 @@ export const api = {
     request<Product & { aliases: string[] }>("POST", "/api/v1/products", data),
 
   // Drafts & Voice Intelligence
-  createDraft: (transcript: string, locale?: string) =>
-    request<Draft | Inquiry>("POST", "/api/v1/drafts", locale ? { transcript, locale } : { transcript }),
+  createDraft: (transcript: string, locale?: string, selection?: { query_customer_id?: string; query_product_id?: string }) =>
+    request<Draft | Inquiry>("POST", "/api/v1/drafts", { transcript, locale, ...selection }),
   getDraft: (id: string) => request<Draft>("GET", `/api/v1/drafts/${id}`),
   turnDraft: (
     id: string,

@@ -101,7 +101,7 @@ export interface InquiryProductMetric {
   id: string;
   display_name: string;
   unit: "g" | "ml" | "count";
-  quantity: number;
+  quantity: number | null;
   sales_paise: number;
 }
 
