@@ -1,11 +1,11 @@
 # Round 2 architecture
 
-This describes the target. PROJECT_STATE.md records shipped behaviour.
+The backend flow and storage are implemented. The frontend and live dictation sections describe the target. PROJECT_STATE.md records implementation and test status.
 
 - React, Vite and TypeScript provide an Android-first web interface that also works for desktop judging. Add Tailwind CSS and Lucide as UI work needs them. Use React Router for screen navigation. Recharts and installable PWA capabilities follow the core slice. Keep Android packaging compatible with a future Capacitor wrapper.
 - FastAPI and Pydantic expose versioned REST contracts. SQLAlchemy with Alembic handles relational persistence and explicit migrations. SQLite in a named Docker volume keeps startup self-contained. A future PostgreSQL migration will need new concurrency and migration tests.
 - Build static assets with Node and serve them through Nginx on localhost:3000. Proxy relative /api requests to FastAPI on the private Compose network. Ship locked dependencies as each module is added. Readiness checks should expose migration or storage failures.
-- Use a single SQLite writer service. Run migrations before readiness, enable foreign keys per connection, use WAL and bounded busy timeouts, and acquire the write lock before rechecking balances, revisions and keys. Back up via SQLite's backup facility.
+- Use a single SQLite writer service. Startup runs Alembic before readiness and enables WAL and foreign keys. Mutations acquire a write lock with BEGIN IMMEDIATE and a five-second busy timeout before rechecking balances, revisions and keys. Back up via SQLite's backup facility.
 
 ```mermaid
 flowchart LR
@@ -27,4 +27,4 @@ Welcome launches a demo workspace or registration/login. Home shows daily revenu
 
 ## Trust and accounting
 
-The backend resolves workspace from an opaque session. Use random token digests, Argon2id password hashes, an HttpOnly SameSite cookie, Secure on TLS, same-origin checks on mutations, bounded input and no broad CORS. Demo sessions use isolated synthetic workspaces. The parser emits proposed intents only. The posting service revalidates all amounts and ownership before committing. Pending UPI is recorded as such and never implies settlement. Reports derive from postings in the business timezone. Optional external AI would propose text interpretations behind the same validation boundary.
+The backend resolves workspace from an opaque session. Use random token digests, salted scrypt password hashes from Python's standard library, an HttpOnly SameSite cookie, Secure on TLS, same-origin checks on mutations, bounded input and no broad CORS. Scrypt keeps password hashing independent of an additional package. Demo sessions use isolated synthetic workspaces. The parser emits proposed intents only. The posting service revalidates all amounts and ownership before committing. Pending UPI is recorded as such and never implies settlement. Reports derive from postings in the business timezone. Optional external AI would propose text interpretations behind the same validation boundary.

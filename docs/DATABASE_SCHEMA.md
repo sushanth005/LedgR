@@ -1,22 +1,23 @@
 # Database schema
 
-Proposed initial Alembic migration. No database or migrations exist yet. Use UUID text identifiers, UTC timestamps and INR integer paise. Every business-owned table carries business_id. Use unique (business_id, id) parent keys and composite foreign keys to prevent cross-tenant references. Enable SQLite foreign keys per connection.
+Implemented in Alembic revision 0001. Identifiers are UUID text. SQLite stores UTC epoch seconds and integer INR paise. Every business-owned table carries business_id. Composite keys and foreign keys constrain tenant references. SQLite foreign keys are enabled per connection and the file uses WAL.
 
 | Table | Columns and relationships |
 |---|---|
-| businesses | id PK, name, category, locale, iana_timezone default Asia/Kolkata, is_demo, created_at |
+| businesses | id PK, name, category, locale, timezone set to Asia/Kolkata at creation, is_demo, created_at |
 | users | id PK, unique normalized email, display_name, password_hash, created_at |
-| business_members | business_id and user_id composite PK/FKs. Initial role owner. |
+| business_members | business_id and user_id composite PK/FKs. Each registered merchant starts with one owned workspace. |
 | sessions | token_digest PK, business_id FK, nullable user_id FK for demo only, expires_at, created_at. Merchant sessions reference membership. |
 | customers | id PK, business_id FK, display_name, normalized_name, created_at. Index business_id plus normalized_name. Allow duplicate names. |
-| voice_drafts | id PK, business_id FK, status, revision ≥1, normalized_payload JSON, expires_at, created_at, updated_at. Index business_id/status. |
+| customer_aliases | id PK, business_id and customer_id scoped FK, display_name, normalized_name, created_at. Unique business_id/normalized_name. Only explicitly confirmed or synthetic demo aliases are stored. |
+| voice_drafts | id PK, business_id FK, status, revision ≥1, payload JSON containing interpretation and exact preview, expires_at, created_at, updated_at. Index business_id/status. |
 | transactions | id PK, business_id FK, nullable customer_id FK, unique source_draft_id within business, kind, positive total_paise, currency INR, occurred_at, created_at. Index business_id/occurred_at and business_id/customer_id/occurred_at. Credit and repayment require a customer. |
 | payments | id PK, business_id and transaction_id FK, method cash or upi, positive amount_paise, direction in or out, verification_status, created_at. Unique business/transaction/method. Cash uses recorded and UPI defaults pending_verification. |
 | ledger_entries | id PK, business_id and transaction_id FK, optional customer_id FK required for receivables, account, side debit or credit, positive amount_paise, line_number. Unique business/transaction/line_number. Index business/customer/account. |
 | idempotency_records | business_id, operation, key composite PK; request_hash, transaction_id FK, created_at. Retain for the lifetime of posted transactions. |
 | audit_events | id PK, business_id FK, optional actor_user_id FK, transaction_id FK, event_type, created_at. Store identifiers and structured metadata with sensitive fields excluded. |
 
-Use schema checks for amount positivity, currency, enum values and required fields. Enforce balance across rows and cross-table consistency in the accounting service in the same write transaction. Bound individual input totals to 1,000,000,000,000 paise and guard report aggregates and integer encoding. Store normalized draft fields with bounded size and expiry. Keep posted rows append-only. Record future payment reconciliation as evidence and matches. Add aliases, products/items, inventory movements, evidence, reversal links and sync models with their feature migrations. Avoid cascade-delete of financial records.
+Schema checks enforce positive bounded amounts, currency, enum values and required fields. The accounting service enforces balance across rows and checks that computed receivables cover repayments immediately before posting. Individual inputs are capped at 1,000,000,000,000 paise. Posted rows are append-only, enforced by SQLite update/delete triggers. Product, inventory, evidence, reversal and sync models are future migrations.
 
 ## Postings and reporting
 
@@ -28,4 +29,4 @@ Use schema checks for amount positivity, currency, enum values and required fiel
 
 Omit zero-value posting legs. Allocate only explicitly requested remainder to credit. Validate exact equality of the sale total and all allocations. Customer balance is receivable debits minus credits. Reject repayments exceeding available receivables inside the write transaction. For ₹500 split ₹200 cash, ₹200 UPI and ₹100 credit, then ₹50 cash repayment, revenue is ₹500, cash collected ₹250, UPI recorded and pending ₹200, and outstanding ₹50 above baseline. Summarize sales, expenses and inflows by period. Receivables are cumulative through the selected interval end. Pending UPI remains separate from confirmed cash and settlement.
 
-Atomically store transaction, payments, postings, draft transition, idempotency record and audit event. Use SQLite /data/ledgr.sqlite3 on ledgr_data, with explicit revisions and consistent backups. Seed demo customers per workspace and put any seed history through normal posting logic. Initial seed data must be idempotent. Demo reset requires its own confirmed, isolated operation before exposure.
+Confirmation atomically stores the transaction, payments, postings, draft transition, idempotency record and audit event under a SQLite write lock. Compose stores the file at /data/ledgr.sqlite3 on ledgr_data. Alembic runs before readiness. Demo creation seeds customers and aliases in one transaction per workspace. Demo history, reset and reconciliation are deferred.

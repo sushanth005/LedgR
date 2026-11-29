@@ -2,106 +2,110 @@
 
 ## A. Project overview
 
-Voice-first bookkeeping for Indian micro-businesses, starting with Telugu-speaking kirana, hardware and repair merchants. Theme is Livelihoods and Small Business. Submission deadline in the requirements is 30 November 2026, 11:59 PM IST. Round 2 targets live dictation, draft correction and confirmation, integer-paise accounting, customer credit and repayments, persistent reports and keyless Docker on port 3000. Native Android, advanced offline recognition and cloud sync are finale scope.
+LedgR provides voice-first bookkeeping for Indian micro-businesses, initially Telugu-speaking kirana, hardware and repair shops. The theme is Livelihoods and Small Business. The requirements record the submission deadline as 30 November 2026, 11:59 PM IST. Round 2 prioritises dictation into a draft, correction and explicit confirmation, split payments, customer credit and repayments, persistent reporting and keyless Compose on port 3000.
 
 ## B. Current development snapshot
 
-Updated 29 November 2026, 20:36 IST. Phase 0 planning and Phase 1 scaffold verification complete. Next task is P1-T03, storage, authentication and demo workspace. Workspace has no Git metadata, branch, commit or tracked working-tree status. P0 business features and submission packages are pending.
+Verified 29 November 2026, 20:53 IST. Mandatory backend implementation and integration smoke completed. Next is P3-T01, the editable dictation field and live device verification. Checkout is main at 399c461 before the current uncommitted backend and documentation changes. Submission and frontend workflow are pending.
 
 ## C. Current technology stack
 
-Bootstrap uses React, TypeScript and Vite, Python/FastAPI and Nginx via Compose. SQLAlchemy, Alembic and SQLite persistence are planned. No parser, auth, speech or provider SDK is installed as part of the scaffold. Dependency versions are specified in component manifests. See docs/ARCHITECTURE.md.
+Python 3.13 in Docker, FastAPI, Pydantic, SQLAlchemy Core 2.0.45, Alembic 1.17.2, SQLite and tzdata. Standard-library scrypt and hashed opaque sessions handle identity. React/Vite and Nginx still serve the existing frontend scaffold. Backend transcript parsing uses deterministic rules and confirmed workspace aliases. No AI or speech provider dependency ships in the backend.
 
 ## D. Repository structure
 
-| Path | Purpose and status |
+| Path | Purpose |
 |---|---|
-| docs/PRODUCT_REQUIREMENTS.md | Original requirements, preserved |
-| AGENTS.md, IMPLEMENTATION_PLAN.md, PROJECT_STATE.md, CHANGELOG.md | Permanent instructions, roadmap, handover and history |
-| docs/ARCHITECTURE.md, docs/DATABASE_SCHEMA.md, docs/API_REFERENCE.md | Target contracts and current implementation markers |
-| frontend/ | Static foundation shell, React entry and Nginx proxy configuration |
-| backend/ | FastAPI process with health route, no domain services |
-| docker-compose.yml, .env.example, .gitignore, README.md | Compose topology, environment defaults, ignore rules and baseline use |
+| backend/app/main.py, database.py, schema.py | App composition, readiness, engine, migration entry point and revision 0001 schema |
+| backend/app/auth.py, common.py, customer_api.py | Scoped sessions, demo seeds, customer records and explicit alias confirmation |
+| backend/app/accounting.py, draft_api.py | Journal rules, receipt assembly, revision-bound approval, atomic posting and replay |
+| backend/app/parser.py, reports.py | Transcript interpretation, clarification and IST report queries |
+| backend/migrations/, backend/tests/ | Initial revision, file-backed tests and API integration cases |
+| frontend/, docker-compose.yml | Frontend scaffold, private backend, localhost port 3000 and named SQLite mount |
+| docs/ | Product requirements, architecture, implemented schema and API contracts, test report |
 
-## E. Feature status
+## E. Feature implementation status
 
-| Feature | Status | Paths and verification |
+| Feature | Status | Evidence |
 |---|---|---|
-| Planning and repository layout | TESTED | Required documents, source inventory and Compose configuration checked |
-| Docker runtime, frontend assets and health | TESTED | Keyless Compose build, asset delivery and health over HTTP; browser UI testing pending |
-| Authentication, demo, database | NOT_STARTED | backend/app, backend/migrations |
-| Accounting, reports and credit | NOT_STARTED | backend/app/services/accounting |
-| Wispr Flow, parser, drafts and confirmation | NOT_STARTED | frontend/src, backend/app |
-| Recovery and release | NOT_STARTED | P8-T01 and P9 in plan |
-| Simulated reconciliation and other P1 | DEFERRED | No simulated integration is running |
-| Native Android integration, advanced ASR and cloud sync | DEFERRED | Finale P10-T01 |
+| Keyless Docker and persistent SQLite | TESTED | Recreated containers and verified the same session and posted totals |
+| Authentication, demo isolation, customers and aliases | TESTED | Startup, login/logout, concurrent demo creation and cross-workspace access tests |
+| Accounting, repayments, drafts and idempotency | TESTED | Split-payment, stale approval, replay, concurrency, overpayment, rollback and audit tests |
+| Multilingual transcript parser and corrections | TESTED | Telugu, Hindi, English and code-switched fixtures |
+| Dashboard and history APIs | TESTED | IST date boundaries, paging and revenue unaffected by repayments |
+| Frontend screens, live Wispr Flow and recovery | NOT_STARTED | Root scaffold only |
+| Inventory, reversals, SMS reconciliation, advanced reporting | DEFERRED | See roadmap |
+| Native Android, advanced offline recognition and cloud sync | DEFERRED | Finale |
 
 ## F. Architecture and data flow
 
-The scaffold routes /api through Nginx to FastAPI. Planned session resolution scopes the transcript, draft, approval, accounting commit and read queries to one business. Offline draft recovery, external voice and sync designs are in docs/ARCHITECTURE.md.
+Nginx proxies same-origin API requests to FastAPI. Opaque cookie sessions resolve a business. A transcript generates a scoped draft or read-only result. Corrections advance the revision and change the preview. Confirmation checks the revision, explicit approval, idempotency key and available receivables inside a SQLite write transaction. Reports read immutable postings. Browser recovery and external dictation are planned. See docs/ARCHITECTURE.md.
 
 ## G. Database state
 
-Compose reserves ledgr_data mounted at /data and passes the future database path. There is no database initialization, migration, seed or demo workspace. Initial tables, constraints, postings and backup approach are specified in docs/DATABASE_SCHEMA.md.
+Alembic revision 0001 applies at app startup. SQLite uses WAL, foreign keys and a five-second busy timeout. Compose mounts ledgr_data at /data and uses /data/ledgr.sqlite3. Demo workspaces start with three synthetic customers, confirmed Ramesh aliases and zero prior sales. No seed financial postings are created. Journal, transaction, payment, audit and idempotency rows are immutable. See docs/DATABASE_SCHEMA.md.
 
 ## H. API implementation status
 
-GET /api/health is public, takes no input and returns status ok from backend/app/main.py. It currently verifies process reachability. HTTP verification through the frontend passed. All /api/v1 contracts are proposals.
+Public health and auth routes, cookie-scoped customer and alias routes, draft creation/read/turn/confirm/cancel, transaction history and dashboard are implemented. Swagger at /api/docs and OpenAPI at /api/openapi.json. docs/API_REFERENCE.md records request and response details. No payment settlement verification is exposed.
 
 ## I. Frontend implementation status
 
-Only the root scaffold is present. Application navigation, accessibility checks, responsive workflow, localization, data binding and voice components belong to subsequent tasks.
+The React root renders the LedgR scaffold. No application screens, voice widget, localized labels, review UI or frontend API calls exist yet.
 
 ## J. Wispr Flow and external dependencies
 
-Official docs describe external dictation into focused fields on desktop and an Android Flow Bubble. Planned demo uses Windows or Mac and user-driven activation. Browser activation and recording status are outside this design. Real dictation is untested. Manual typing/paste and labelled samples are planned fallbacks. No simulated integrations or optional AI are currently implemented. [Wispr Flow documentation](https://docs.wisprflow.ai/articles/6409258247-starting-your-first-dictation)
+Vendor docs support insertion into a focused field. The frontend phase will test the user-driven flow on a supported desktop device with client sign-in and microphone access. Backend transcript fixtures are typed text. Live dictation and device TTS are untested. [Wispr Flow first dictation](https://docs.wisprflow.ai/articles/6409258247-starting-your-first-dictation)
 
 ## K. Configuration and environment
 
-Host tools observed were Node 22.20.0, npm 10.9.3, Python 3.14.0 and Docker Compose 5.2.0. Container versions are in Dockerfiles. LEDGR_DB_PATH defaults to /data/ledgr.sqlite3 for the upcoming storage task. No credentials or .env required by design. Use the root Compose commands in README.md. No automated app test command exists yet.
+Compose starts with docker compose up --build and no .env. LEDGR_DB_PATH defaults to /data/ledgr.sqlite3 in Compose and backend/data/ledgr.sqlite3 when run directly. Install backend/requirements-test.txt in a virtual environment and run python -m unittest discover -s tests -v from backend. Use docker compose logs backend for startup diagnostics.
 
 ## L. Completed tasks
 
-P0-T01, P1-T01 and P1-T02 completed 29 November 2026. Reviewed all 33 requirements sections, captured the architecture and contracts, created the source/config layout and verified both Compose services. See testing below and the changelog for command evidence.
+- P0-T01, P1-T01 and P1-T02 established planning, scaffold and Compose.
+- P1-T03 delivered storage, registration, login/logout, isolated demos, customer APIs and confirmed aliases.
+- P2-T01 delivered balanced sale, repayment and expense postings, audit and atomic receipt persistence.
+- P4-T01 and P4-T02 delivered transcript interpretation, persisted drafts, revision checks and idempotent confirmation.
+- P7-T01A delivered backend dashboard and scoped history APIs.
 
 ## M. Work in progress
 
-P1-T03 is next and has not started. No domain implementation is partially written. The scaffold is running on localhost:3000.
+No partial backend change remains. Docker services are running locally after smoke recreation. A synthetic demo was used to test persistence. P3-T01 is the next unstarted task.
 
 ## N. Pending tasks
 
-Begin with migration/readiness and scoped demo/auth in P1-T03. Start the independent P3-T01 real-device check early. The plan records the ordered backlog, dependencies, target files and acceptance checks.
+P3-T01 focused dictation and real-device verification, P5-T01 voice preview and confirmation UI, P7-T01 dashboard and customer screens, P8-T01 browser recovery, then P9-T01 and P9-T02 release checks and submission. See plan for dependencies and verification.
 
 ## O. Known bugs and blockers
 
-- LEDGR-001, resolved for this session. Sandboxed docker info returned permission denied on the Docker Desktop Linux engine pipe, and a sandboxed HTTP request could not connect to the mapped port. Both checks passed with approved host access. Keep using an environment with Docker daemon and localhost access for runtime tests.
-- LEDGR-002, source control unavailable. git rev-parse reports this is outside a Git repository. Confirm intended checkout or initialize Git and publish from an authorized account during submission. Planning can proceed.
+- LEDGR-001. A sandboxed docker info call returned access denied on the Docker Desktop engine pipe. Approved host access allowed the Compose build and persistence smoke to pass. Use a host with daemon and loopback access.
+- LEDGR-002. Previous missing Git metadata is resolved. The workspace has a valid main checkout.
+- LEDGR-003. The parser handles the documented fixture vocabulary and amounts written with digits. Unparseable initial amounts require a new draft. Actual transcription quality awaits a supported device. Prototype localhost auth has no deployment rate limiting.
 
 ## P. Testing and verification
 
-- PASS — inspected all requirements, checked initial file inventory and validated Compose configuration with docker compose config --quiet.
-- PASS — Node parsed package.json and Python parsed backend/app/main.py. The requirements SHA-256 matched the initial read.
-- PASS — Docker Engine 29.6.1 / Compose 5.2.0. docker compose up --build --detach --wait built both services and created the named volume. HTTP checks without .env returned 200 for the shell and JS bundle, and health returned status ok through Nginx.
-- PASS — docker compose down then docker compose up --detach --wait recreated the services. curl.exe returned {"status":"ok"} afterward. The volume was retained.
-- NOT_RUN — browser rendering, database persistence, app unit/integration/E2E, live voice and security tests. Record future results in docs/TEST_REPORT.md.
+PASS. Thirteen automated unittest cases for file-backed storage, authentication, aliases, journal rules, transcript fixtures, explicit approval, isolation, rollback, concurrency and reporting. PASS. Compose config, keyless build, readiness, synthetic sale and repayment, replay and persisted totals after container recreation. NOT_RUN. Live dictation, browser workflow and optional integrations. See docs/TEST_REPORT.md.
 
 ## Q. Architectural decisions
 
-- ADR-001. SQLite and a named volume minimize setup versus a separate database service. Use one writer service and explicit migrations so later PostgreSQL evaluation has a clear boundary.
-- ADR-002. Responsive browser delivery and focused external dictation keep Android tooling out of Compose. Native wrappers require separate verification. Device and provider availability remain independent of the web app.
-- ADR-003. Integer paise and balanced immutable postings support reproducible balances and audit. A deterministic parser proposes drafts, with ambiguity routed to clarification. This trades open-ended language coverage for verifiable financial safety.
+- SQLite with Alembic and a named Docker volume avoids a database service while retaining explicit upgrade boundaries.
+- Use integer paise, immutable balanced journals and a write lock. Reports calculate balances from ledger rows.
+- Use salted scrypt from the standard library and random session token digests. Basic localhost authentication stays independent of configured secrets.
+- Use deterministic transcript interpretation. Preserve pending UPI records separately from settlement. Keep native tooling outside the web runtime.
 
 ## R. Latest changes
 
-Added the seven planning documents and Compose/frontend/backend scaffold. No requirements edits, removals, database schema application, business API, development bug fix or delivered accounting behaviour. See CHANGELOG.md.
+Added backend schema and migration, auth and customer APIs, accounting, draft and report modules, tests, Docker migration packaging and documentation. Fixed sentence-final punctuation in monetary corrections, retained amount clarification through customer selection and kept negated repayment methods unresolved. The rebuilt image passed readiness and the negation regression check. See CHANGELOG.md.
 
 ## S. Exact next steps
 
-1. Read docs/DATABASE_SCHEMA.md, docs/API_REFERENCE.md and backend/app/main.py. Confirm the baseline with docker compose up --build --detach --wait and GET /api/health on localhost:3000.
-2. Start P1-T03 in the plan and implement backend/app/database.py and the first Alembic revision under backend/migrations. Configure foreign keys and write-lock acquisition, run migrations in container startup, and extend health to check schema and storage readiness.
-3. Add scoped registration, sessions and demo creation in backend/app/security and backend/app/api. Add tests in backend/tests and run them with pytest. Exercise first and repeated migration, restart persistence, demo isolation, unauthorized access and logout. Expect readiness only with a usable schema, persisted demo customers and rejection of cross-workspace IDs.
-4. Record actual results in the state files and test report. Start P2-T01 after storage and isolation pass.
+1. Read docs/API_REFERENCE.md and inspect frontend/src/main.tsx.
+2. Run docker compose up --build and verify http://localhost:3000/api/health returns status ok. Use a clean demo session when reproducing the API walkthrough.
+3. For P3-T01, build a focused editable transcript input in frontend/src/features/voice. Accept plain text, supply a Wispr Flow activation hint and label manual input. Advance the task after live insertion on a supported device and record OS, browser and phrase tested.
+4. In P5-T01, send transcripts to /api/v1/drafts and show the returned revision and preview before enabling explicit approval. Wire cancellation, correction and a single idempotency key per approval attempt. Verify that stale revisions and failed requests never render as saved.
+5. Continue with P7-T01 after the full frontend approval flow succeeds.
 
 ## T. Handover summary
 
-Planning and the keyless HTTP scaffold are verified. Browser rendering, storage, business features and live dictation are pending. No remaining scaffold blocker was observed with host access. Implement P1-T03 next and preserve server-scoped exact-revision approval, integer paise and atomic ledger writes.
+The mandatory backend and Docker persistence are verified. The frontend still needs the merchant workflow and live voice testing. Preserve workspace isolation, exact revision approval, immutable balanced integer-paise postings and atomic keyed replay.
