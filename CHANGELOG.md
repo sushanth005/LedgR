@@ -21,3 +21,69 @@ Completed isolated customer and alias routes, deterministic multilingual interpr
 ## 2026-11-29 — Backend Compose verification
 
 Packaged Alembic migrations in the backend image and excluded local data and caches from the Docker build context. Verified keyless startup, sale and repayment, replay and persistence after container recreation. Fixed negated repayment methods being interpreted as a payment method and verified the rebuilt image. Recorded evidence in docs/TEST_REPORT.md. Next is P3-T01 focused dictation.
+
+## 2026-11-29 — P3-T01, P5-T01, P7-T01 frontend implementation
+
+Implemented complete professional Android-first responsive frontend replacing the scaffold.
+
+### New dependencies
+- react-router-dom 7.6.1, lucide-react 0.468+, recharts 2.15+
+- TypeScript 5.8, Tailwind CSS 4.1, @tailwindcss/vite 4.1, @vitejs/plugin-react 4.5
+- @types/react 19.1, @types/react-dom 19.1
+
+### New files
+- frontend/vite.config.ts — Vite config with React, Tailwind and path aliases
+- frontend/tsconfig.json — TypeScript strict configuration
+- frontend/src/index.css — Tailwind base with navy/emerald theme
+- frontend/src/types.ts — Shared TypeScript interfaces for all API types
+- frontend/src/api.ts — Typed API client wrapping all backend endpoints
+- frontend/src/lib/utils.ts — Paise formatting, date helpers, idempotency keys
+- frontend/src/contexts/AuthContext.tsx — Session management with demo/login/register/logout
+- frontend/src/hooks/useApi.ts — Generic data-fetching hook with loading/error/refetch
+- frontend/src/components/AppLayout.tsx — Responsive layout with sidebar, bottom nav and voice copilot
+- frontend/src/components/Sidebar.tsx — Desktop 256px fixed navy sidebar with nav and session info
+- frontend/src/components/BottomNav.tsx — Mobile bottom nav with raised emerald mic button
+- frontend/src/components/VoiceCopilot.tsx — Full voice copilot with draft lifecycle state machine
+- frontend/src/components/LoadingSpinner.tsx — Emerald spinner with optional message
+- frontend/src/components/ErrorState.tsx — Error display with retry button
+- frontend/src/components/EmptyState.tsx — Configurable empty state with icon and optional action
+- frontend/src/pages/WelcomePage.tsx — Navy gradient welcome with feature highlights and Try Demo
+- frontend/src/pages/DashboardPage.tsx — Metric cards and Recharts chart from api.getDashboard()
+- frontend/src/pages/TransactionsPage.tsx — Filtered transaction list from api.getTransactions()
+- frontend/src/pages/CustomersPage.tsx — Searchable customer list from api.getCustomers()
+- frontend/src/pages/CustomerDetailPage.tsx — Customer profile from api.getCustomer()
+- frontend/src/pages/LoginPage.tsx — Login form with 48px inputs and error display
+- frontend/src/pages/RegisterPage.tsx — Registration form with category dropdown
+
+### Modified files
+- frontend/src/main.tsx — Added BrowserRouter, AuthProvider, App component
+- frontend/src/App.tsx — Full routing with auth-gated navigation
+- frontend/index.html — Added viewport-fit, theme-color, Google Fonts
+- frontend/package.json — Added all new dependencies
+- frontend/Dockerfile — Copy tsconfig.json and vite.config.ts for build
+
+### Design
+- Navy (#102a43) / white / emerald (#10b981) visual identity
+- Android-first responsive: mobile bottom nav, desktop sidebar at lg breakpoint
+- 48px minimum touch targets on all interactive elements
+- Loading skeletons, error states with retry, empty states with icons
+- All financial values from backend API in integer paise, formatted with formatPaiseShort()
+- No hardcoded financial values or non-functional buttons
+
+### API integration
+- Every financial screen connected to real backend APIs
+- VoiceCopilot: createDraft → turnDraft → confirmDraft/cancelDraft lifecycle
+- Dashboard: getDashboard() with today's metrics
+- Transactions: getTransactions() with filter and cursor pagination
+- Customers: getCustomers() with debounced search, getCustomer() for detail
+- Auth: createDemo(), login(), register(), getSession(), logout()
+
+### Build verification
+- Vite build passes clean with 0 TypeScript errors
+- Output: 672KB JS (Recharts included), 32KB CSS
+- Docker Compose frontend build pending verification
+
+### Known issues
+- LEDGR-004: Transaction filter maps kind labels to payment method params
+- Live dictation not yet tested on a supported device
+- Browser recovery (P8-T01) not yet implemented

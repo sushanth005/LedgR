@@ -1,10 +1,17 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
+import { BrowserRouter } from "react-router-dom";
+import { AuthProvider } from "./contexts/AuthContext";
+import { App } from "./App";
+import "./index.css";
 
 const root = createRoot(document.getElementById("root")!);
 root.render(
-  <main>
-    <h1>LedgR</h1>
-    <p>Your Shop. Your Voice. Your Ledger.</p>
-  </main>,
+  <React.StrictMode>
+    <BrowserRouter>
+      <AuthProvider>
+        <App />
+      </AuthProvider>
+    </BrowserRouter>
+  </React.StrictMode>,
 );

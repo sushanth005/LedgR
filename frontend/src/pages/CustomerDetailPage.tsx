@@ -1,0 +1,194 @@
+import React from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft, Mic, User } from "lucide-react";
+import { api } from "@/api";
+import { useApi } from "@/hooks/useApi";
+import {
+  formatPaiseShort,
+  formatDateTime,
+  kindLabel,
+  kindColor,
+} from "@/lib/utils";
+import type { Receipt } from "@/types";
+import { LoadingSpinner } from "@/components/LoadingSpinner";
+import { ErrorState } from "@/components/ErrorState";
+
+/* ------------------------------------------------------------------ */
+/*  Transaction card (compact, same style as TransactionsPage)         */
+/* ------------------------------------------------------------------ */
+
+function TxCard({ tx }: { tx: Receipt }) {
+  const cashPayment = tx.payments.find((p) => p.method === "cash");
+  const upiPayment = tx.payments.find((p) => p.method === "upi");
+
+  return (
+    <div className="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-100">
+      {/* Kind + total */}
+      <div className="flex items-center justify-between gap-2">
+        <span
+          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${kindColor(tx.kind)}`}
+        >
+          {kindLabel(tx.kind)}
+        </span>
+        <span className="text-lg font-bold text-[#102a43]">
+          {formatPaiseShort(tx.total_paise)}
+        </span>
+      </div>
+
+      {/* Payment breakdown */}
+      <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-slate-500">
+        {cashPayment && (
+          <span>Cash {formatPaiseShort(cashPayment.amount_paise)}</span>
+        )}
+        {upiPayment && (
+          <span>UPI {formatPaiseShort(upiPayment.amount_paise)}</span>
+        )}
+        {tx.credit_paise > 0 && (
+          <span className="text-amber-600 font-medium">
+            Credit {formatPaiseShort(tx.credit_paise)}
+          </span>
+        )}
+      </div>
+
+      {/* Timestamp */}
+      <p className="mt-2 text-xs text-slate-400">
+        {formatDateTime(tx.occurred_at)}
+      </p>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  CustomerDetailPage                                                 */
+/* ------------------------------------------------------------------ */
+
+export function CustomerDetailPage() {
+  const navigate = useNavigate();
+  const { id } = useParams<{ id: string }>();
+
+  const { data: customer, loading, error, refetch } = useApi(
+    () => api.getCustomer(id!),
+    [id],
+  );
+
+  /* ---- Loading ---- */
+  if (loading) {
+    return <LoadingSpinner message="Loading customer…" />;
+  }
+
+  /* ---- Error ---- */
+  if (error) {
+    return <ErrorState message={error} onRetry={refetch} />;
+  }
+
+  if (!customer) return null;
+
+  const hasBalance = customer.outstanding_paise > 0;
+
+  return (
+    <div className="min-h-screen bg-slate-50 pb-24">
+      {/* Header */}
+      <header className="bg-gradient-to-r from-[#102a43] to-[#243b53] px-5 pb-6 pt-6">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => navigate("/customers")}
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white active:scale-95 transition-transform"
+            aria-label="Back to customers"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold text-white truncate">
+              {customer.display_name}
+            </h1>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-lg px-4 -mt-3 space-y-4">
+        {/* Outstanding balance card */}
+        <section
+          className={`rounded-xl p-5 shadow-sm ring-1 ${
+            hasBalance
+              ? "bg-amber-50 ring-amber-200"
+              : "bg-emerald-50 ring-emerald-200"
+          }`}
+        >
+          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">
+            Outstanding Balance
+          </p>
+          <p
+            className={`mt-1 text-3xl font-bold ${
+              hasBalance ? "text-amber-700" : "text-emerald-700"
+            }`}
+          >
+            {formatPaiseShort(customer.outstanding_paise)}
+          </p>
+          {hasBalance && (
+            <p className="mt-1 text-xs text-amber-600">
+              Payment is pending from this customer
+            </p>
+          )}
+          {!hasBalance && (
+            <p className="mt-1 text-xs text-emerald-600">
+              All dues cleared
+            </p>
+          )}
+        </section>
+
+        {/* Record Repayment action */}
+        {hasBalance && (
+          <button
+            type="button"
+            onClick={() => navigate("/voice?mode=payment")}
+            className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-3 text-base font-semibold text-white shadow-sm active:scale-95 transition-transform"
+          >
+            <Mic className="h-5 w-5" />
+            Record Repayment
+          </button>
+        )}
+
+        {/* Aliases */}
+        {customer.aliases.length > 0 && (
+          <section className="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-100">
+            <h2 className="text-sm font-semibold text-[#102a43]">
+              Also known as
+            </h2>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {customer.aliases.map((alias) => (
+                <span
+                  key={alias}
+                  className="inline-flex items-center rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600"
+                >
+                  {alias}
+                </span>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Recent transactions */}
+        <section>
+          <h2 className="mb-3 text-sm font-semibold text-[#102a43]">
+            Recent Transactions
+          </h2>
+          {customer.recent_transactions.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 py-8 text-center">
+              <User className="h-8 w-8 text-slate-300" />
+              <p className="text-sm text-slate-400">
+                No transactions with this customer yet
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {customer.recent_transactions.map((tx) => (
+                <TxCard key={tx.transaction_id} tx={tx} />
+              ))}
+            </div>
+          )}
+        </section>
+      </main>
+    </div>
+  );
+}
