@@ -73,3 +73,5 @@ P9-PA03 (P1, TESTED locally) adds inventory search, scoped customer name editing
 P9-R01 (P0, TESTED locally) covers final financial and full-stack regression. Acceptance includes the exact multilingual sequence, balanced paise postings, idempotency, evidence boundaries and persistence. 62 backend tests, TypeScript, production build and both Edge viewports with restart passed. Physical device evidence stays a separate release gate.
 
 P9-D01 (P0, TESTED locally) verifies the source-only build, independent zero-key startup, clean SQLite volume, browser acceptance and non-deleting Compose down/up persistence. Source-only build, plain auto-build in a new project, port 3000 browser health, isolated down/up and exact Edge transcript runs passed. Device evidence and publication have separate acceptance gates.
+
+P9-C01 (TESTED locally) covers optional Neon-compatible PostgreSQL, Render startup and same-origin Vercel routing. Local SQLite/Compose and TLS PostgreSQL 17 smoke passed. Hosted Neon, Render and Vercel acceptance follows docs/DEPLOYMENT.md.

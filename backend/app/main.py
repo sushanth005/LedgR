@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import OperationalError
 
@@ -27,6 +28,9 @@ def error(status, code, message, **details):
 
 def create_app(db_path=None):
     public_origin = os.getenv("LEDGR_PUBLIC_ORIGIN")
+    database_url = os.getenv("DATABASE_URL") if db_path is None else None
+    if db_path is None and os.getenv("RENDER") == "true" and (not database_url or not public_origin):
+        raise ValueError("Render requires DATABASE_URL and LEDGR_PUBLIC_ORIGIN.")
     if public_origin:
         origin = urlsplit(public_origin)
         if (origin.scheme != "https" or not origin.hostname or origin.username is not None
@@ -37,7 +41,7 @@ def create_app(db_path=None):
     @asynccontextmanager
     async def lifespan(app):
         default = Path(__file__).resolve().parents[1] / "data" / "ledgr.sqlite3"
-        engine = make_engine(db_path or os.getenv("LEDGR_DB_PATH", str(default)))
+        engine = make_engine(db_path or os.getenv("LEDGR_DB_PATH", str(default)), database_url=database_url)
         try:
             initialize(engine)
             app.state.engine = engine
@@ -57,6 +61,12 @@ def create_app(db_path=None):
     app.include_router(reconciliation_router)
     app.include_router(inventory_router)
     app.include_router(workspace_router)
+    if public_origin:
+        app.add_middleware(
+            CORSMiddleware, allow_origins=[public_origin], allow_credentials=True,
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+            allow_headers=["Content-Type", "Idempotency-Key"],
+        )
 
     @app.middleware("http")
     async def same_origin(request, call_next):

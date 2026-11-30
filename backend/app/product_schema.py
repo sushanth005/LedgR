@@ -1,7 +1,7 @@
 """Catalog and immutable product annotations introduced by Alembic revision 0002."""
 from sqlalchemy import CheckConstraint, Column, ForeignKeyConstraint, Integer, MetaData, String, Table, UniqueConstraint
 
-from .schema import businesses, transactions, identifier, business, positive
+from .schema import WIDE_INTEGER, businesses, transactions, identifier, business, positive
 
 metadata = MetaData()
 businesses.to_metadata(metadata)
@@ -10,7 +10,7 @@ transactions.to_metadata(metadata)
 products = Table(
     "products", metadata, identifier(), business(),
     Column("display_name", String, nullable=False), Column("unit", String, nullable=False),
-    Column("unit_price_paise", Integer), Column("created_at", Integer, nullable=False),
+    Column("unit_price_paise", WIDE_INTEGER), Column("created_at", WIDE_INTEGER, nullable=False),
     CheckConstraint("unit IN ('g','ml','count')"), positive("unit_price_paise"),
     UniqueConstraint("business_id", "id"),
 )

@@ -1,6 +1,6 @@
 from datetime import date, timedelta
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import BigInteger, cast, and_, func, select
 
 from .accounting import receipt
 from .catalog import PRODUCT_COLUMNS, extract_quantity, match_products
@@ -136,7 +136,7 @@ def answer(connection, business, transcript, query, lang, *, customer_id=None, p
     elif intent == "top_products":
         start, end = date_range(today, scope)
         lower, upper = boundaries(start, end, business["timezone"])
-        revenue = func.sum(transactions.c.total_paise).label("sales_paise")
+        revenue = cast(func.sum(transactions.c.total_paise), BigInteger).label("sales_paise")
         rows = connection.execute(select(
             transaction_products.c.product_id.label("id"), transaction_products.c.display_name,
             transaction_products.c.unit, func.sum(transaction_products.c.quantity).label("quantity"), revenue,

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "installCommand": "npm ci",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://replace-with-render-backend.invalid/api/:path*"
+    },
+    {
+      "source": "/:route(dashboard|transactions|customers|inventory|reconciliation|settings|login|register)/:path*",
+      "destination": "/index.html"
+    }
+  ]
+}

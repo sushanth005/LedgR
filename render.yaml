@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: ledgr-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: LEDGR_PUBLIC_ORIGIN
+        sync: false

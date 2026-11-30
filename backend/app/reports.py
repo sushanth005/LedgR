@@ -3,9 +3,10 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Query, Request
-from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy import BigInteger, cast, and_, case, func, or_, select
 
 from .accounting import RECEIVABLE, receipt
+from .database import snapshot
 from .common import Problem, identity, scoped
 from .reversal_schema import REVERSAL_LINE_OFFSET, reversals
 from .schema import customers, ledger, payments, transactions
@@ -43,7 +44,7 @@ def dashboard(connection, business, start=None, end=None):
     credit = side == "credit"
 
     def total(condition, value=amount):
-        return func.coalesce(func.sum(case((condition, value), else_=0)), 0)
+        return func.coalesce(cast(func.sum(case((condition, value), else_=0)), BigInteger), 0)
 
     signed = case((debit, amount), else_=-amount)
     collecting = transactions.c.kind != "expense"
@@ -85,8 +86,7 @@ def list_transactions(
     method: str | None = Query(None, pattern="^(cash|upi|credit)$"), customer_id: UUID | None = None,
     cursor: UUID | None = None, limit: int = Query(20, ge=1, le=100),
 ):
-    with request.app.state.engine.connect() as connection:
-        connection.exec_driver_sql("BEGIN")
+    with snapshot(request.app.state.engine) as connection:
         business = identity(connection, request)
         business_id = business["id"]
         lower, upper = boundaries(start, end, business["timezone"])

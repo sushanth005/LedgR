@@ -1,7 +1,7 @@
 from sqlalchemy import CheckConstraint, Column, ForeignKeyConstraint, Integer, MetaData, String, Table, UniqueConstraint
 
 from .product_schema import products
-from .schema import business, identifier, metadata as core
+from .schema import WIDE_INTEGER, business, identifier, metadata as core
 
 metadata = MetaData()
 for name in ("businesses", "transactions"):
@@ -15,13 +15,13 @@ def product_key():
 
 inventory_items = Table(
     "inventory_items", metadata, business(), Column("product_id", String(36), primary_key=True),
-    Column("low_threshold", Integer, nullable=False), Column("purchase_price_paise", Integer),
+    Column("low_threshold", Integer, nullable=False), Column("purchase_price_paise", WIDE_INTEGER),
     product_key(),
 )
 stock_movements = Table(
     "stock_movements", metadata, identifier(), business(), Column("product_id", String(36), nullable=False),
     Column("transaction_id", String(36)), Column("approval_key", String), Column("delta", Integer, nullable=False),
-    Column("reason", String, nullable=False), Column("created_at", Integer, nullable=False),
+    Column("reason", String, nullable=False), Column("created_at", WIDE_INTEGER, nullable=False),
     CheckConstraint("delta != 0 AND delta BETWEEN -1000000000 AND 1000000000"),
     UniqueConstraint("business_id", "approval_key"), UniqueConstraint("transaction_id", "reason"),
     product_key(),

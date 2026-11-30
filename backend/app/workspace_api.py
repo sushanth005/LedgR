@@ -7,7 +7,7 @@ from sqlalchemy import select, update
 
 from .auth import session_view
 from .common import Input, identity, now, timestamp
-from .database import write
+from .database import snapshot, write
 from .inventory_schema import inventory_items, stock_movements
 from .product_schema import product_names, products, transaction_products
 from .reconciliation_schema import sms_evidence
@@ -33,8 +33,7 @@ def update_profile(data: Profile, request: Request):
 
 @router.get("/export")
 def export_workspace(request: Request):
-    with request.app.state.engine.connect() as connection:
-        connection.exec_driver_sql("BEGIN")
+    with snapshot(request.app.state.engine) as connection:
         business = identity(connection, request)
         business_id = business["id"]
         tables = (customers, aliases, products, product_names, transactions, transaction_products, payments,

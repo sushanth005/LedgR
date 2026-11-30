@@ -1,11 +1,12 @@
 """Frozen revision 0001 table definitions. Add future changes in a new migration."""
 from sqlalchemy import (
-    JSON, Boolean, CheckConstraint, Column, ForeignKey, ForeignKeyConstraint, Index,
+    JSON, BigInteger, Boolean, CheckConstraint, Column, ForeignKey, ForeignKeyConstraint, Index,
     Integer, MetaData, String, Table, UniqueConstraint,
 )
 
 metadata = MetaData()
 MAX_PAISE = 10**12
+WIDE_INTEGER = BigInteger().with_variant(Integer(), "sqlite")
 
 
 def identifier():
@@ -31,12 +32,12 @@ businesses = Table(
     "businesses", metadata, identifier(), Column("name", String, nullable=False),
     Column("category", String, nullable=False), Column("locale", String, nullable=False),
     Column("timezone", String, nullable=False), Column("is_demo", Boolean, nullable=False),
-    Column("created_at", Integer, nullable=False),
+    Column("created_at", WIDE_INTEGER, nullable=False),
 )
 users = Table(
     "users", metadata, identifier(), Column("email", String, unique=True, nullable=False),
     Column("display_name", String, nullable=False), Column("password_hash", String, nullable=False),
-    Column("created_at", Integer, nullable=False),
+    Column("created_at", WIDE_INTEGER, nullable=False),
 )
 members = Table(
     "business_members", metadata, Column("business_id", ForeignKey("businesses.id"), primary_key=True),
@@ -44,35 +45,35 @@ members = Table(
 )
 sessions = Table(
     "sessions", metadata, Column("token_digest", String(64), primary_key=True), business(),
-    Column("user_id", String(36)), Column("expires_at", Integer, nullable=False),
-    Column("created_at", Integer, nullable=False),
+    Column("user_id", String(36)), Column("expires_at", WIDE_INTEGER, nullable=False),
+    Column("created_at", WIDE_INTEGER, nullable=False),
     ForeignKeyConstraint(["business_id", "user_id"], ["business_members.business_id", "business_members.user_id"]),
 )
 customers = Table(
     "customers", metadata, identifier(), business(), Column("display_name", String, nullable=False),
-    Column("normalized_name", String, nullable=False), Column("created_at", Integer, nullable=False),
+    Column("normalized_name", String, nullable=False), Column("created_at", WIDE_INTEGER, nullable=False),
     UniqueConstraint("business_id", "id"), Index("ix_customer_name", "business_id", "normalized_name"),
 )
 aliases = Table(
     "customer_aliases", metadata, identifier(), business(), *owned("customer_id", "customers"),
     Column("display_name", String, nullable=False), Column("normalized_name", String, nullable=False),
-    Column("created_at", Integer, nullable=False),
+    Column("created_at", WIDE_INTEGER, nullable=False),
     UniqueConstraint("business_id", "normalized_name"),
 )
 drafts = Table(
     "voice_drafts", metadata, identifier(), business(), Column("status", String, nullable=False),
     Column("revision", Integer, nullable=False), Column("payload", JSON, nullable=False),
-    Column("expires_at", Integer, nullable=False), Column("created_at", Integer, nullable=False),
-    Column("updated_at", Integer, nullable=False), CheckConstraint("revision >= 1"),
+    Column("expires_at", WIDE_INTEGER, nullable=False), Column("created_at", WIDE_INTEGER, nullable=False),
+    Column("updated_at", WIDE_INTEGER, nullable=False), CheckConstraint("revision >= 1"),
     CheckConstraint("status IN ('clarification_required','awaiting_confirmation','cancelled','committed')"),
     UniqueConstraint("business_id", "id"), Index("ix_draft_status", "business_id", "status"),
 )
 transactions = Table(
     "transactions", metadata, identifier(), business(), *owned("source_draft_id", "voice_drafts"),
     *owned("customer_id", "customers", nullable=True), Column("kind", String, nullable=False),
-    Column("total_paise", Integer, nullable=False), Column("credit_paise", Integer, nullable=False),
-    Column("currency", String, nullable=False), Column("occurred_at", Integer, nullable=False),
-    Column("created_at", Integer, nullable=False), positive("total_paise"),
+    Column("total_paise", WIDE_INTEGER, nullable=False), Column("credit_paise", WIDE_INTEGER, nullable=False),
+    Column("currency", String, nullable=False), Column("occurred_at", WIDE_INTEGER, nullable=False),
+    Column("created_at", WIDE_INTEGER, nullable=False), positive("total_paise"),
     CheckConstraint("credit_paise BETWEEN 0 AND total_paise"),
     CheckConstraint("currency = 'INR'"),
     CheckConstraint("kind IN ('sale','repayment','expense')"),
@@ -84,9 +85,9 @@ transactions = Table(
 )
 payments = Table(
     "payments", metadata, identifier(), business(), *owned("transaction_id", "transactions"),
-    Column("method", String, nullable=False), Column("amount_paise", Integer, nullable=False),
+    Column("method", String, nullable=False), Column("amount_paise", WIDE_INTEGER, nullable=False),
     Column("direction", String, nullable=False), Column("verification_status", String, nullable=False),
-    Column("created_at", Integer, nullable=False), positive("amount_paise"),
+    Column("created_at", WIDE_INTEGER, nullable=False), positive("amount_paise"),
     CheckConstraint("direction IN ('in','out')"),
     CheckConstraint("(method = 'cash' AND verification_status = 'recorded') OR "
                     "(method = 'upi' AND verification_status = 'pending_verification')"),
@@ -95,7 +96,7 @@ payments = Table(
 ledger = Table(
     "ledger_entries", metadata, identifier(), business(), *owned("transaction_id", "transactions"),
     *owned("customer_id", "customers", nullable=True), Column("account", String, nullable=False),
-    Column("side", String, nullable=False), Column("amount_paise", Integer, nullable=False),
+    Column("side", String, nullable=False), Column("amount_paise", WIDE_INTEGER, nullable=False),
     Column("line_number", Integer, nullable=False), positive("amount_paise"),
     CheckConstraint("side IN ('debit','credit')"),
     CheckConstraint("account IN ('CASH','UPI_RECORDED','CUSTOMER_RECEIVABLE','SALES_REVENUE','EXPENSE')"),
@@ -107,12 +108,12 @@ idempotency = Table(
     "idempotency_records", metadata,
     Column("business_id", ForeignKey("businesses.id"), primary_key=True),
     Column("operation", String, primary_key=True), Column("key", String, primary_key=True),
-    Column("request_hash", String, nullable=False), Column("created_at", Integer, nullable=False),
+    Column("request_hash", String, nullable=False), Column("created_at", WIDE_INTEGER, nullable=False),
     *owned("transaction_id", "transactions"),
 )
 audit = Table(
     "audit_events", metadata, identifier(), business(), *owned("transaction_id", "transactions"),
     Column("actor_user_id", String(36)), Column("event_type", String, nullable=False),
-    Column("created_at", Integer, nullable=False),
+    Column("created_at", WIDE_INTEGER, nullable=False),
     ForeignKeyConstraint(["business_id", "actor_user_id"], ["business_members.business_id", "business_members.user_id"]),
 )

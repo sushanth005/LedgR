@@ -9,7 +9,7 @@ from sqlalchemy import insert, select, update
 from .accounting import post_confirmed, receipt
 from .common import Input, Problem, digest, identity, normalized, now, scoped, uid
 from .customer_api import insert_customer
-from .database import write
+from .database import snapshot, write
 from .number_normalization import normalize_numbers
 from .parser import APPROVALS, CANCELLATIONS, correction, parse_new, preview, select_product
 from .product_schema import products
@@ -139,8 +139,7 @@ def create(data: Transcript, request: Request, response: Response):
         if ((data.query_customer_id and query[0] not in {"outstanding_credit", "customer_history", "payment_reminder"})
                 or (data.query_product_id and query[0] != "product_price")):
             raise Problem(422, "invalid_query_selection", "Select a record for the matching business query.")
-        with engine.connect() as connection:
-            connection.exec_driver_sql("BEGIN")
+        with snapshot(engine) as connection:
             business = identity(connection, request)
             response.status_code = 200
             return answer(connection, business, data.transcript, query, lang,

@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from sqlalchemy import case, func, insert, select
+from sqlalchemy import BigInteger, cast, case, func, insert, select
 
 from .common import Problem, now, scoped, timestamp, uid
 from .inventory import capture_sale
@@ -49,7 +49,7 @@ def signed_receivable():
 
 
 def balance(connection, business_id, customer_id):
-    return connection.scalar(select(func.coalesce(func.sum(signed_receivable()), 0)).where(
+    return connection.scalar(select(func.coalesce(cast(func.sum(signed_receivable()), BigInteger), 0)).where(
         ledger.c.business_id == business_id, ledger.c.customer_id == customer_id,
         ledger.c.account == RECEIVABLE,
     ))

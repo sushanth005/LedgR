@@ -192,3 +192,17 @@ See REGRESSION_REPORT.md for commands, observed initial failures and successful 
 ## Clean-source Docker release acceptance
 
 See RELEASE_REPORT.md for the full command and result matrix. `docker compose config --quiet`, no-cache dependency build, plain Compose auto-build, API health, down/up with retained volume, 62 backend tests and TypeScript passed. Edge passed at 1280×800 and 390×844 against the isolated clean source. Route/language screenshots, synthetic login, exact multilingual ₹500 sale with pending UPI and ₹20 repayment also passed. Standard port 3000 rendered LedgR in both viewports. The isolated ₹50 test receipt and all compared export tables and metrics survived container replacement. Live Wispr microphone and audible regional speech remain NOT_RUN. No public candidate push or demo submission was performed.
+
+## Render, Vercel and PostgreSQL preparation
+
+| Check | Command or environment | Result |
+| --- | --- | --- |
+| Backend SQLite | `python -m unittest discover -s tests` from backend | PASS, 65 tests including deployment config and exact-origin preflight |
+| Frontend | `tsc --noEmit` and `npm run build` from frontend | PASS, dist generated with existing bundle-size warning |
+| Keyless local Compose | No .env, `docker compose config --quiet`, rebuilt stack and /api/health on 3000 | PASS |
+| Local browser regression | `py -3.14 tests/voice_e2e.py --url http://127.0.0.1:3031 --channel msedge --restart` against isolated SQLite Compose | PASS at 1280×800 and 390×844, including restart and exact multilingual accounting |
+| PostgreSQL 17 | Disposable TLS-enabled Docker instance with a custom trusted test certificate, and Render-style API container with PORT=10000 | PASS, migrations and health, 25 billion paise sale, balanced postings, concurrent idempotent replay, tenant isolation, repayment and reversal guard, export, inventory and SMS candidates |
+| TLS and database protection | pg_stat_ssl, attempted immutable record update on synthetic data, restart, then a connection using the system trust store against the untrusted fixture | PASS, TLS active, update rejected, records retained on restart, untrusted certificate rejected |
+| Hosted provider verification | Neon, Render and Vercel accounts and actual deployed endpoints | NOT_RUN |
+
+The local fixture used trusted certificate material specific to that fixture. Neon certificate verification and Vercel proxy/cookie behavior must be confirmed at the public URL. See DEPLOYMENT.md. The existing local Compose data was retained.

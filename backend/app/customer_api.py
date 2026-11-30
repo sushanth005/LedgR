@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Query, Request
 from pydantic import Field, StrictBool
-from sqlalchemy import func, insert, or_, select, update
+from sqlalchemy import BigInteger, cast, func, insert, or_, select, update
 
 from .accounting import RECEIVABLE, receipt, signed_receivable
 from .common import Input, Problem, identity, normalized, now, scoped, uid
@@ -29,7 +29,7 @@ def insert_customer(connection, business_id, display_name):
 
 
 def customer_query(business_id):
-    balances = select(ledger.c.customer_id, func.sum(signed_receivable()).label("outstanding_paise")).where(
+    balances = select(ledger.c.customer_id, cast(func.sum(signed_receivable()), BigInteger).label("outstanding_paise")).where(
         ledger.c.business_id == business_id, ledger.c.account == RECEIVABLE,
     ).group_by(ledger.c.customer_id).subquery()
     return select(customers.c.id, customers.c.display_name,

@@ -3,7 +3,7 @@
 The backend flow and storage are implemented. The frontend and live dictation sections describe the target. PROJECT_STATE.md records implementation and test status.
 
 - React, Vite and TypeScript provide an Android-first web interface that also works for desktop judging. Add Tailwind CSS and Lucide as UI work needs them. Use React Router for screen navigation. Recharts and installable PWA capabilities follow the core slice. Keep Android packaging compatible with a future Capacitor wrapper.
-- FastAPI and Pydantic expose versioned REST contracts. SQLAlchemy with Alembic handles relational persistence and explicit migrations. SQLite in a named Docker volume keeps startup self-contained. A future PostgreSQL migration will need new concurrency and migration tests.
+- FastAPI and Pydantic expose versioned REST contracts. SQLAlchemy with Alembic handles relational persistence and explicit migrations. SQLite in a named Docker volume keeps startup self-contained. Optional PostgreSQL now uses the same schema revisions and financial contracts.
 - Build static assets with Node and serve them through Nginx on localhost:3000. Proxy relative /api requests to FastAPI on the private Compose network. Ship locked dependencies as each module is added. Readiness checks should expose migration or storage failures.
 - Use a single SQLite writer service. Startup runs Alembic before readiness and enables WAL and foreign keys. Mutations acquire a write lock with BEGIN IMMEDIATE and a five-second busy timeout before rechecking balances, revisions and keys. Back up via SQLite's backup facility.
 
@@ -34,3 +34,7 @@ Phase 5 reversals append opposite ledger lines and an audit event under the orig
 ## Review scope and locale
 
 The frontend dictionary in interfaceLanguage.tsx reads the persisted workspace locale. The voice widget labels use that interface locale while its speech-language selector remains independent. The backend uses the transcript or explicit speech locale for language interpretation and response. Reminder edits are client-side and only feed the approved sharing URL. No expanded financial model or table migration is required for these refinements.
+
+## Optional cloud deployment
+
+Render can run the same API against PostgreSQL through psycopg with verified TLS. PostgreSQL stores money and epoch values as BIGINT. A transaction-scoped advisory lock protects the same check-and-write boundaries as SQLite BEGIN IMMEDIATE, including migrations. PostgreSQL triggers protect immutable journals, payments, reversals, stock movements and audit records. Browser requests remain same-origin through Vercel rewrites. [Deployment](DEPLOYMENT.md)

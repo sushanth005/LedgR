@@ -201,3 +201,7 @@ Hardened simulated SMS ingestion against mismatched payment rails and incomplete
 ## 2026-11-30 — Clean Docker release verification
 
 Switched the frontend image to npm ci with the committed lockfile and tightened ignores for local environment files, database derivatives and new test artifacts. Passed tracked-source no-cache build, plain project auto-build, non-deleting down/up persistence and Edge desktop/mobile acceptance including exact transcript accounting. Finalised the setup and demo instructions. Verified the public remote is older than the local candidate. Live device evidence, video and publication remain open.
+
+## 2026-11-30 — Optional Render, Vercel and Neon deployment
+
+Added verified-TLS PostgreSQL, BIGINT monetary storage, equivalent migration guards and transaction serialization. Added a PORT-aware backend container launcher, Render Blueprint, exact origin CORS and a Vercel API/SPA rewrite template. SQLite Compose stays the local default. Verified 65 backend tests, PostgreSQL 17 TLS smoke, TypeScript and production build, and isolated desktop/mobile SQLite browser regression. Hosted provider provisioning and verification remain pending.

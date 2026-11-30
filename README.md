@@ -76,3 +76,5 @@ The [test report](docs/TEST_REPORT.md) gives the isolated Edge commands. The [re
 ## Documentation
 
 [Implementation plan](IMPLEMENTATION_PLAN.md) · [Project state](PROJECT_STATE.md) · [Architecture](docs/ARCHITECTURE.md) · [API](docs/API_REFERENCE.md) · [Accounting](docs/ACCOUNTING.md) · [Product audit](docs/PRODUCT_AUDIT.md) · [Financial regression](docs/REGRESSION_REPORT.md)
+
+For optional Render, Vercel and Neon setup, see [Deployment](docs/DEPLOYMENT.md). Local startup continues to use SQLite and needs no cloud settings.

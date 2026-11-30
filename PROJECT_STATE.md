@@ -211,3 +211,13 @@ Preparing a source-only candidate from the current local HEAD. The release check
 The local release candidate is based on main at 5e844ea with release docs and the frontend npm ci Dockerfile in the working tree. Verified a tracked-source archive plus the Dockerfile overlay, no .env or installed local dependencies, a full registry/no-cache build, and automatic plain-up image creation in a second isolated project. Isolated Edge and full volume persistence passed. The merchant stack on port 3000 remains healthy, and isolated volumes were retained without containers running.
 
 **NOT_READY** for submission. Anonymous GitHub verified public main at b0c740e, older than the local candidate. Use the precise staging, commit, normal push and anonymous post-check commands in docs/RELEASE_REPORT.md. Run docs/DEMO_SCRIPT.md on a supported signed-in Wispr device and record both regional speech outcomes in docs/TEST_REPORT.md. Verify the public/unlisted video and organiser originality criteria. After publication, run `git clone https://github.com/sushanth005/LedgR.git` into an empty location and `docker compose up` from the clone. Expect LedgR and a healthy API on 3000 when that port is free. Keep optional feature work frozen.
+
+## Cloud deployment preparation
+
+Implement optional PostgreSQL with equivalent write serialization and database immutability, while retaining the default SQLite Compose path. Add Render and Vercel configuration and test against an isolated PostgreSQL instance where available.
+
+### Cloud deployment handover
+
+Optional PostgreSQL uses psycopg, verified TLS, BIGINT paise and a transaction-scoped advisory lock for writes and migrations. Existing SQLite constraints and data remain compatible. Backend container startup uses `python -m app.server`. `render.yaml` and `frontend/vercel.json` provide deployment settings. The Vercel proxy uses a reserved placeholder until the actual Render host is known. Opaque session cookies remain database-backed, with a configured exact HTTPS origin in cloud. No external AI service or signing key was added.
+
+Local verification passed 65 backend tests, TypeScript/Vite, isolated SQLite Edge desktop/mobile with restart, and TLS PostgreSQL 17 accounting, isolation, immutable updates, certificate verification and restart. No actual provider deployment was made. Next follow docs/DEPLOYMENT.md to create a Neon staging branch and Render service, then replace the proxy destination in frontend/vercel.json and deploy Vercel. Verify `/api/health` at both public URLs and refresh the dashboard before accepting the hosted release. Keep the local no-.env Compose path available.
