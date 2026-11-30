@@ -27,14 +27,18 @@ class Match(Input):
 
 def extract_sample(message):
     if (not re.search(r"\bcredited\b", message, re.I)
+            or not re.search(r"\bUPI\b", message, re.I)
             or re.search(r"\b(?:debited|otp|pin)\b", message, re.I)):
         raise Problem(422, "unsupported_sample", "Use a synthetic incoming UPI credit message.")
-    ref = re.findall(r"\b(?:upi\s+)?(?:ref(?:erence)?(?:\s+(?:no|number))?|utr)\s*[:#]?\s*([A-Z0-9-]{5,40})\b",
-                     message, re.I)
+    ref = re.findall(
+        r"\b(?:ref(?:erence)?(?:\s+(?:no|number))?|utr)\s*[:#]?\s*"
+        r"((?=[A-Z0-9-]*[0-9])[A-Z0-9-]{5,40})(?![\w-])",
+        message, re.I,
+    )
     amounts = [item for item in MONEY.finditer(message.lower())
                if re.search(r"₹|\binr\b|\brs\.?\b|rupees?", item[0])]
     if len(ref) != 1 or len(amounts) != 1:
-        raise Problem(422, "invalid_sample", "Include one INR amount and one UPI reference or UTR.")
+        raise Problem(422, "invalid_sample", "Include one INR amount and one UPI reference or UTR containing a digit.")
     try:
         amount = money_value(amounts[0])
     except ValueError:

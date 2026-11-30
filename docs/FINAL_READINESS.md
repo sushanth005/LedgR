@@ -25,3 +25,5 @@ Follow docs/DEMO_SCRIPT.md with a signed-in Wispr Flow device and log the exact 
 ## Feature completion follow-up
 
 Added customer name editing with registry-level alias collision handling, shop-scoped product/alias inventory search, and database-backed recent transaction and low-stock dashboard cards. The existing transaction route and stock levels remain authoritative. Chart axes and primary dashboard actions now use the selected interface labels. These additions require no migrations or new dependencies. Phone editing, product metadata editing, SKU/barcodes, richer assistant follow-ups, historical analytics and advance accounting remain deferred. Full interface translation remains partial.
+
+Financial and backend regression evidence is recorded in REGRESSION_REPORT.md. Simulated evidence validation rejects unrelated payment rails and incomplete references. The device and submission gates above remain open.

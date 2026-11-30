@@ -125,3 +125,5 @@ Transcript approval accepts the complete phrase `సరే, save చెయ్య
 - `GET /api/v1/inventory?q=<term>` optionally filters by a normalized substring of a product name or confirmed alias within the session workspace. Missing or empty `q` returns the existing catalogue response.
 - `PUT /api/v1/customers/{id}` accepts `{"display_name":"New name"}` and returns the updated customer summary. Another business's ID returns 404. A name already confirmed as another customer's alias returns 409. The existing customer ID, confirmed aliases and all ledger postings are preserved.
 - Dashboard recent transactions and stock alerts use the existing scoped transaction and inventory routes. Recent transactions use the selected dashboard dates. Low-stock alerts use current tracked quantity and each product's threshold.
+
+Simulated bank credit input must explicitly contain UPI and one reference identifier of 5–40 letters, digits or hyphens with at least one digit. Non-UPI, outgoing or incomplete messages return HTTP 422 without creating an evidence record. A simulated match never upgrades the UPI payment's independent verification status.

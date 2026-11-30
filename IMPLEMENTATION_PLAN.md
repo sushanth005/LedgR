@@ -69,3 +69,5 @@ Prioritise keyboard access, labelled controls, touch targets, visible status tex
 P9-PA01 (P0, TESTED locally) covers browser route inspection, core three-language interface and voice acceptance regressions. P9-PA02 (TESTED locally) delivers the feature matrix, recorded evidence and readiness handover. Physical Wispr Flow and regional TTS, video and publication remain open release gates. Native Android, cloud and advances remain outside this bounded implementation unless their accounting/device acceptance can be verified.
 
 P9-PA03 (P1, TESTED locally) adds inventory search, scoped customer name editing and actionable dashboard summaries. Alias filtering, preserved receivables, workspace isolation and desktop/mobile Edge passed. Continue independent financial and live device verification before submission.
+
+P9-R01 (P0, TESTED locally) covers final financial and full-stack regression. Acceptance includes the exact multilingual sequence, balanced paise postings, idempotency, evidence boundaries and persistence. 62 backend tests, TypeScript, production build and both Edge viewports with restart passed. Physical device evidence stays a separate release gate.

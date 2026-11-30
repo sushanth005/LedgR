@@ -346,6 +346,51 @@ def run(context):
     print(f"Browser acceptance passed at {page.viewport_size}. Verified two posted receipts and zero duplicate sales.")
 
 
+def run_exact_financial_regression(context):
+    page = context.new_page()
+    page.goto(base)
+    page.get_by_role("button", name="Try Demo").click()
+    expect(page.get_by_text("Total Sales", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Open Voice Copilot (drag to move)").click()
+    dialog = page.get_by_role("dialog", name="LedgR Floating Voice Copilot")
+    editor = dialog.locator("textarea[data-voice-transcript]")
+
+    def send(text, path, status):
+        editor.fill(text)
+        with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith(path)) as reply:
+            dialog.get_by_role("button", name="Send transcript").click()
+        return check(reply.value, status)
+
+    def export():
+        return check(context.request.get(base + "/api/v1/workspace/export"))["data"]
+
+    draft = send("రమేష్ అన్న, bill five hundred, two hundred cash, two hundred UPI, మిగతాది ఉధార్.", "/drafts", 201)
+    assert [draft[key] for key in ("total_paise", "cash_paise", "upi_paise", "credit_paise")] == [50000, 20000, 20000, 10000]
+    assert not export()["transactions"]
+    revised = send("Cash two hundred fifty చెయ్యి.", "/turns", 200)
+    assert revised["revision"] == draft["revision"] + 1
+    assert [revised[key] for key in ("total_paise", "cash_paise", "upi_paise", "credit_paise")] == [50000, 25000, 20000, 5000]
+    saved = send("సరే, save చెయ్యి.", "/confirm", 201)
+    assert saved["total_paise"] == 50000
+    repayment = send("రమేష్ old balance లో twenty rupees cash ఇచ్చాడు.", "/drafts", 201)
+    assert repayment["intent"] == "repayment" and repayment["cash_paise"] == 2000
+    with page.expect_response(lambda r: r.url.endswith("/confirm")) as approved:
+        dialog.get_by_role("button", name="Confirm & Save").click()
+    assert check(approved.value, 201)["kind"] == "repayment"
+    answer = send("Today sales ఎంత?", "/drafts", 200)
+    assert answer["data"]["sales_paise"] == 50000
+    dashboard = check(context.request.get(base + "/api/v1/dashboard"))
+    assert [dashboard[key] for key in ("sales_paise", "cash_collected_paise", "upi_collected_paise",
+                                      "outstanding_paise", "upi_pending_paise")] == [50000, 27000, 20000, 3000, 20000]
+    data = export()
+    assert len(data["transactions"]) == len(data["audit_events"]) == 2
+    for receipt in data["transactions"]:
+        postings = [row for row in data["ledger_entries"] if row["transaction_id"] == receipt["id"]]
+        assert sum(row["amount_paise"] for row in postings if row["side"] == "debit") == receipt["total_paise"]
+        assert sum(row["amount_paise"] for row in postings if row["side"] == "credit") == receipt["total_paise"]
+    print("Exact multilingual flow passed with balanced postings and INR 30 outstanding.")
+
+
 def run_submission_smoke(context):
     page = context.new_page()
     page.goto(base)
@@ -432,5 +477,6 @@ with sync_playwright() as playwright:
     if not args.baseline:
         run(browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True))
     if not args.baseline:
+        run_exact_financial_regression(browser.new_context())
         run_submission_smoke(browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True))
     browser.close()

@@ -189,3 +189,15 @@ Changed customer_api.py, inventory.py, api.ts, CustomerDetailPage.tsx, Inventory
 Validation: 59 backend tests, TypeScript and frontend production build passed. Final desktop/mobile Edge acceptance passed with isolated container recreation, and the mobile smoke covered rename and inventory search. Reproduce with `python -m unittest discover -s tests` in backend and the Python 3.14 Playwright commands in docs/TEST_REPORT.md. Next, run the independent financial regression and follow docs/DEMO_SCRIPT.md with a signed-in Wispr Flow installation and regional TTS voices. Unfinished scope includes full translations, phone/merchant profile editing, product metadata editing, advanced assistant context/analytics and advances.
 
 The final responsive sweep passed on the three changed routes across 320–1920 px. Updated production Compose is available on port 3000.
+
+## Final financial regression
+
+Feature work is frozen. Run the existing backend and isolated browser suites, verify the exact spoken-word correction sequence and exercise rollback, scoping and approval edge cases. Use synthetic workspaces only.
+
+### Financial regression handover
+
+The simulated SMS importer could match non-UPI credit and could store NUMBER from an incomplete reference label. It now requires explicit UPI and a digit-bearing reference before matching or writing a row. No posted ledger rows, accounting formulas, UI, dependencies or migrations changed.
+
+62 backend tests, TypeScript, the production build, keyless Compose and desktop/mobile Edge passed. The exact typed-transcript scenario posted two balanced transactions and verified ₹500 revenue, ₹270 cash, ₹200 recorded/pending UPI and ₹30 outstanding. Existing isolated volumes were retained. See docs/REGRESSION_REPORT.md for the red/green test history.
+
+Next, do the device gate in docs/DEMO_SCRIPT.md, enter observed outcomes in docs/TEST_REPORT.md and run the clean-source Docker submission checks. Backend command is `python -m unittest discover -s tests` from backend and expects 62 passes. Browser command and Python 3.14 dependency are in docs/REGRESSION_REPORT.md and docs/TEST_REPORT.md. Feature development remains frozen.

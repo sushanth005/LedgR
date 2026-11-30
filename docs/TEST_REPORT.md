@@ -184,3 +184,7 @@ Final Edge result: both desktop and Android-sized browser-to-ledger runs passed 
 The subsequent Edge restart run passed at 1280×800 and 390×844. The mobile smoke verified the dashboard's recent and low-stock sections, customer rename and alias-based inventory search, plus the existing sale, repayment and recovery paths. The previous injected network-loss timeout did not recur.
 
 After the final CSS change, refreshed all 32 Edge screenshots. Dashboard, Inventory and Customer Profile passed horizontal bounds at 320, 360, 375, 393, 412, 768, 1024, 1280, 1440 and 1920 px. The regular Docker stack was rebuilt and /api/health returned ok on port 3000. The viewport sweep did not emulate a physical Android keyboard.
+
+## Final financial and full-stack regression
+
+See REGRESSION_REPORT.md for commands, observed initial failures and successful reruns. Final result: 62 backend tests passed. TypeScript, Vite production build, Compose configuration and health, and both Edge viewports passed. The exact typed-transcript flow verified two balanced audited receipts and ₹30 credit remaining, with ₹500 revenue, ₹270 cash and ₹200 pending UPI. The browser test retries confirmation after a lost reply and verifies persistent receipts after container recreation. This test does not exercise microphone capture, audible regional TTS, bank settlement or WhatsApp delivery.

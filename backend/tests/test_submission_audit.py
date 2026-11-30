@@ -6,6 +6,8 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app.auth import HASH_SLOTS
+from app.catalog import extract_quantity
+from app.number_normalization import normalize_numbers
 from app.main import create_app
 from app.schema import transactions
 
@@ -50,7 +52,9 @@ class SubmissionAuditTest(TestCase):
     def test_product_brief_flagship_exact_transcripts(self):
         draft = self.draft("రమేష్ అన్న, bill five hundred, two hundred cash, two hundred UPI, మిగతాది ఉధార్.")
         self.assertEqual((draft["cash_paise"], draft["upi_paise"], draft["credit_paise"]), (20000, 20000, 10000))
-        revised = self.turn(draft, "Cash ₹250 చెయ్యి.")
+        self.assertEqual(self.get("/transactions")["items"], [])
+        revised = self.turn(draft, "Cash two hundred fifty చెయ్యి.")
+        self.assertEqual(revised["revision"], draft["revision"] + 1)
         self.assertEqual((revised["cash_paise"], revised["upi_paise"], revised["credit_paise"]), (25000, 20000, 5000))
         self.post(f"/drafts/{revised['id']}/confirm",
                   {"revision": revised["revision"], "approval": {"source": "transcript", "text": "సరే, save చెయ్యి."}},
@@ -64,6 +68,10 @@ class SubmissionAuditTest(TestCase):
         self.assertEqual((dashboard["sales_paise"], dashboard["cash_collected_paise"],
                           dashboard["upi_collected_paise"], dashboard["outstanding_paise"]),
                          (50000, 27000, 20000, 3000))
+
+        inquiry = self.draft("Today sales ఎంత?", 200)
+        self.assertEqual(inquiry["data"]["sales_paise"], 50000)
+        self.assertEqual(len(self.get("/transactions")["items"]), 2)
 
     def test_additional_regional_sale_and_quantity_wording(self):
         for text in (
@@ -80,6 +88,22 @@ class SubmissionAuditTest(TestCase):
         result = self.post("/products", {"display_name": "Eggs", "unit": "count"}, 201)
         sale = self.draft("Sold two dozen Eggs for ₹120 cash")
         self.assertEqual(sale["product"]["quantity"], 24)
+
+    def test_regional_quantity_matrix_and_non_transactional_statements(self):
+        for phrase, amount, unit in (
+            ("పావు కిలో", 250, "g"), ("అర కిలో", 500, "g"), ("ముప్పావు కిలో", 750, "g"),
+            ("డేఢ్ కిలో", 1500, "g"), ("Quarter litre", 250, "ml"), ("Half litre", 500, "ml"),
+            ("One dozen", 12, "count"),
+        ):
+            with self.subTest(phrase=phrase):
+                quantity, _, issue = extract_quantity(normalize_numbers(phrase).text)
+                self.assertEqual(quantity, {"quantity": amount, "unit": unit})
+                self.assertFalse(issue)
+        for text in ("Sugar price ఎంత?", "₹100 కి ఇస్తారా?", "Can you reduce the price?",
+                     "Ramesh ఎంత ఇవ్వాలి?", "I might purchase this tomorrow."):
+            with self.subTest(text=text):
+                self.assertEqual(self.draft(text, 200)["kind"], "inquiry")
+        self.assertEqual(self.get("/transactions")["items"], [])
 
     def test_advance_is_never_misclassified_as_a_sale_or_repayment(self):
         for text in ("Ramesh advance ₹500 cash ఇచ్చాడు.", "Ramesh bill advance ₹500 cash",
@@ -164,6 +188,23 @@ class SubmissionAuditTest(TestCase):
         self.assertEqual(self.get("/workspace/export")["data"]["ledger_entries"], [])
         duplicate = self.post("/products", {"display_name": "sUGAR", "unit": "g"}, 409)
         self.assertEqual(duplicate["error"]["code"], "product_name_in_use")
+
+    def test_restart_preserves_complete_sample_workspace_and_draft(self):
+        self.post("/auth/demo", {"sample_data": True}, 201)
+        pending = self.draft("Ramesh bill ₹50 cash")
+        before = self.get("/workspace/export")["data"]
+        for table in ("transactions", "payments", "ledger_entries", "audit_events", "stock_movements",
+                      "customer_aliases", "product_names", "simulated_sms_evidence"):
+            self.assertTrue(before[table], table)
+        scope = self.get("/auth/session")
+        with TestClient(create_app(self.path), cookies=dict(self.client.cookies)) as restarted:
+            def get(path):
+                response = restarted.get("/api/v1" + path)
+                self.assertEqual(response.status_code, 200, response.text)
+                return response.json()
+            self.assertEqual(get("/workspace/export")["data"], before)
+            self.assertEqual(get("/auth/session"), scope)
+            self.assertEqual(get("/drafts/" + pending["id"]), pending)
 
     def test_canonical_https_origin_and_auth_backpressure(self):
         with patch.dict("os.environ", {"LEDGR_PUBLIC_ORIGIN": "https://shop.example"}):

@@ -44,3 +44,5 @@
 | A38 | P3 | §7, §23, §36 | Native Android overlay and production infrastructure | Web UI / prototype / SQLite | N/A | DEFERRED_TO_FINALE | Mobile Edge viewport is the available proxy. |
 
 Sections 1–4, 21–24, 35–43 govern scope, visual method, delivery, testing and handover. Their results are in UI_UX_AUDIT.md, MULTILINGUAL_AUDIT.md, TEST_REPORT.md and FINAL_READINESS.md. Audio/noise, native accessibility and organiser checks remain device or publication dependent.
+
+See REGRESSION_REPORT.md for the targeted financial, authorization, persistence and multilingual rerun. Simulated reconciliation now rejects non-UPI credits and missing material reference values before storing evidence. No feature coverage counts changed.

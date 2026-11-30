@@ -106,6 +106,25 @@ class Phase5Test(TestCase):
         self.post(path, {**sample, "message": "INR 250 debited Ref TEST-875321"}, 422)
         self.assertEqual(self.client.get("/api/v1/dashboard").json()["upi_pending_paise"], 50000)
 
+    def test_simulated_inbox_rejects_non_upi_and_missing_reference(self):
+        now = datetime.now(UTC).replace(microsecond=0).isoformat()
+        self.bill("Sale ₹250 UPI", "sms-unrelated")
+        for message in (
+            "INR 250 credited via NEFT Ref TEST-123456",
+            "INR 250 credited via UPI reference number",
+            "INR 250 credited via UPI",
+            "INR 250 debited via UPI Ref TEST-123456",
+        ):
+            with self.subTest(message=message):
+                self.post("/reconciliation/sms", {"message": message, "received_at": now}, 422)
+        items = self.client.get("/api/v1/reconciliation/sms").json()["items"]
+        self.assertEqual(items, [])
+        evidence = self.post("/reconciliation/sms", {
+            "message": "INR 250 credited via UPI Reference Number TEST-123456", "received_at": now,
+        }, 201)
+        self.assertEqual(evidence["status"], "simulated_match")
+        self.assertEqual(self.client.get("/api/v1/dashboard").json()["upi_pending_paise"], 25000)
+
     def test_phase5_mutations_and_reminder_selection_are_workspace_scoped(self):
         sale = self.bill("Ramesh bill 100 UPI", "sale")
         evidence = self.post("/reconciliation/sms", {
@@ -163,6 +182,10 @@ class Phase5Test(TestCase):
         result = self.post("/drafts", {"transcript": "Payment reminder", "query_customer_id": customer["id"]}, 200)
         self.assertIn("₹75", result["data"]["reminder_text"])
         self.assertEqual(result["data"]["customer"]["display_name"], "Ramesh")
+        for locale, greeting in (("te-IN", "నమస్తే"), ("hi-IN", "नमस्ते")):
+            reminder = self.post("/drafts", {"transcript": "Payment reminder Ramesh", "locale": locale}, 200)
+            self.assertTrue(reminder["data"]["reminder_text"].startswith(greeting))
+            self.assertIn("₹75", reminder["data"]["reminder_text"])
         zero = self.post("/drafts", {"transcript": "Payment reminder Suresh"}, 200)
         self.assertNotIn("data", zero)
         self.assertEqual(len(self.client.get("/api/v1/transactions").json()["items"]), 2)

@@ -193,3 +193,7 @@ Verification: 58 backend tests, TypeScript, the keyless build, both Edge suites 
 ## 2026-11-30 — Customer, inventory and dashboard completion
 
 Added scoped name editing and inventory alias search. Added date-scoped recent receipts and current low-stock alerts to the dashboard. Localized the new controls and key chart/action labels. Improved narrow form input sizing after reviewing mobile captures. Backend regression passed 59 tests. TypeScript, production build and final desktop/mobile Edge acceptance passed.
+
+## 2026-11-30 — Final financial and full-stack regression
+
+Hardened simulated SMS ingestion against mismatched payment rails and incomplete references. Added the exact spoken-word correction workflow, balanced posting and audit assertions, full sample-workspace restart coverage, seven regional conversions and regional reminder checks. Passed 62 backend tests, TypeScript, production build and Edge desktop/mobile with isolated container recreation. Device dictation, audible regional playback and submission verification remain open.

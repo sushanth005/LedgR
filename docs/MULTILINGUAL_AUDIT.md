@@ -16,3 +16,5 @@ Interface locale is stored on the business profile and read from the authenticat
 Names and product aliases retain their stored script. The deterministic parser supports reviewed vocabulary and composes monetary words. Unknown accents, background noise and open-ended regional language still need real device evaluation. No microphone capture or audible regional playback was observed in this audit.
 
 The newly added customer name form, inventory search, low-stock and recent transaction panels, cash flow, payment chart labels and main dashboard actions use the central English/Telugu/Hindi dictionary. API validation, secondary forms and long-tail copy still need translation.
+
+Final financial regression exercised the exact code-switched sale, spoken-word cash correction, explicit approval, partial repayment and read-only query. It also checked all seven specified regional quantity conversions and Telugu/Hindi reminder templates. See REGRESSION_REPORT.md for the tested transcript and device distinction.
