@@ -26,6 +26,18 @@ export interface ProductQuantity {
   unit: "g" | "ml" | "count";
 }
 
+export interface InventoryItem extends Product {
+  quantity: number;
+  low_threshold: number | null;
+  purchase_price_paise: number | null;
+}
+export interface StockMovement {
+  id: string;
+  delta: number;
+  reason: string;
+  occurred_at: string;
+}
+
 export interface ProductSnapshot {
   id: string;
   display_name: string;
@@ -54,6 +66,8 @@ export interface Payment {
 }
 
 export interface Receipt {
+  customer_name?: string | null;
+  reversed_at?: string;
   transaction_id: string;
   customer_id: string | null;
   kind: "sale" | "repayment" | "expense";
@@ -63,6 +77,15 @@ export interface Receipt {
   payments: Payment[];
   product?: ProductSnapshot;
   speech?: Speech;
+}
+
+export interface SmsEvidence {
+  id: string;
+  reference: string;
+  amount_paise: number;
+  received_at: string;
+  status: "simulated_match" | "ambiguous" | "unmatched" | "reversed";
+  candidates: { payment_id: string; transaction_id: string; occurred_at: string }[];
 }
 
 export interface Customer {
@@ -84,7 +107,9 @@ export interface Draft {
   intent: "sale" | "repayment" | "expense";
   customer_id: string | null;
   customer_name?: string;
+  suggested_customer_name?: string;
   total_paise: number | null;
+  total_inferred?: boolean;
   cash_paise: number;
   upi_paise: number;
   credit_paise: number;
@@ -106,6 +131,9 @@ export interface InquiryProductMetric {
 }
 
 export interface InquiryData {
+  reminder_text?: string;
+  inventory?: InventoryItem[];
+  stock_adjustment?: { product: Product; delta: number };
   // Dashboard / metric queries
   from?: string;
   to?: string;

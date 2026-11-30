@@ -6,9 +6,10 @@ interface AuthState {
   session: Session | null;
   loading: boolean;
   error: string | null;
-  startDemo: () => Promise<void>;
+  startDemo: (sampleData?: boolean) => Promise<void>;
+  resetDemo: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
-  register: (data: { email: string; password: string; display_name: string; business_name: string; category: string }) => Promise<void>;
+  register: (data: { email: string; password: string; display_name: string; business_name: string; category: string; locale?: string }) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -34,14 +35,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     refresh().finally(() => setLoading(false));
   }, [refresh]);
 
-  const startDemo = useCallback(async () => {
+  const startDemo = useCallback(async (sampleData = false) => {
     setError(null);
     try {
-      const s = await api.createDemo();
+      const s = await api.createDemo(sampleData);
       setSession(s);
     } catch (e) {
       setError(e instanceof ApiClientError ? e.message : "Failed to start demo");
     }
+  }, []);
+
+  const resetDemo = useCallback(async () => {
+    const next = await api.resetDemo();
+    setSession(next);
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
@@ -55,7 +61,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const register = useCallback(async (data: { email: string; password: string; display_name: string; business_name: string; category: string }) => {
+  const register = useCallback(async (data: { email: string; password: string; display_name: string; business_name: string; category: string; locale?: string }) => {
     setError(null);
     try {
       const s = await api.register(data);
@@ -72,7 +78,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ session, loading, error, startDemo, login, register, logout: logoutFn, refresh }}>
+    <AuthContext.Provider value={{ session, loading, error, startDemo, resetDemo, login, register, logout: logoutFn, refresh }}>
       {children}
     </AuthContext.Provider>
   );

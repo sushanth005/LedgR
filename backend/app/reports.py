@@ -7,6 +7,7 @@ from sqlalchemy import and_, case, func, or_, select
 
 from .accounting import RECEIVABLE, receipt
 from .common import Problem, identity, scoped
+from .reversal_schema import REVERSAL_LINE_OFFSET, reversals
 from .schema import customers, ledger, payments, transactions
 
 router = APIRouter(prefix="/api/v1", tags=["reports"])
@@ -34,7 +35,9 @@ def dashboard(connection, business, start=None, end=None):
         start = end = business_today(timezone)
     start, end = start or end, end or start
     lower, upper = boundaries(start, end, timezone)
-    within = transactions.c.occurred_at >= lower
+    is_reversal = ledger.c.line_number >= REVERSAL_LINE_OFFSET
+    entry_time = case((is_reversal, reversals.c.created_at), else_=transactions.c.occurred_at)
+    within = entry_time >= lower
     amount, account, side = ledger.c.amount_paise, ledger.c.account, ledger.c.side
     debit = side == "debit"
     credit = side == "credit"
@@ -42,19 +45,31 @@ def dashboard(connection, business, start=None, end=None):
     def total(condition, value=amount):
         return func.coalesce(func.sum(case((condition, value), else_=0)), 0)
 
+    signed = case((debit, amount), else_=-amount)
+    collecting = transactions.c.kind != "expense"
     row = connection.execute(select(
-        total(within & (account == "SALES_REVENUE") & credit).label("sales_paise"),
-        total(within & (account == "CASH") & debit).label("cash_collected_paise"),
-        total(within & (account == "UPI_RECORDED") & debit).label("upi_collected_paise"),
-        total(within & (account == "EXPENSE") & debit).label("expenses_paise"),
+        total(within & (account == "SALES_REVENUE"), -signed).label("sales_paise"),
+        total(within & (account == "CASH") & collecting, signed).label("cash_collected_paise"),
+        total(within & (account == "UPI_RECORDED") & collecting, signed).label("upi_collected_paise"),
+        total(within & (account == "EXPENSE"), signed).label("expenses_paise"),
         total(account == RECEIVABLE, case((debit, amount), else_=-amount)).label("outstanding_paise"),
         total(within & (account == "CASH"), case((debit, amount), else_=-amount)).label("net_cash_paise"),
-        # Every incoming UPI payment in this revision is pending verification.
-        total(within & (account == "UPI_RECORDED") & debit).label("upi_pending_paise"),
+        total(within & (account == "UPI_RECORDED") & debit & collecting & ~is_reversal
+              & or_(reversals.c.created_at.is_(None), reversals.c.created_at >= upper)).label("upi_pending_paise"),
     ).select_from(ledger.join(transactions, and_(
         ledger.c.business_id == transactions.c.business_id, ledger.c.transaction_id == transactions.c.id,
-    ))).where(ledger.c.business_id == business["id"], transactions.c.occurred_at < upper)).mappings().one()
+    )).outerjoin(reversals, and_(reversals.c.business_id == transactions.c.business_id,
+                                reversals.c.transaction_id == transactions.c.id)))
+      .where(ledger.c.business_id == business["id"], entry_time < upper)).mappings().one()
     return {"from": start.isoformat(), "to": end.isoformat(), "timezone": timezone, **row}
+
+
+def reported_receipt(connection, row):
+    record = receipt(connection, row)
+    record["customer_name"] = connection.scalar(select(customers.c.display_name).where(
+        customers.c.business_id == row["business_id"], customers.c.id == row["customer_id"],
+    )) if row["customer_id"] else None
+    return record
 
 
 @router.get("/dashboard")
@@ -97,7 +112,7 @@ def list_transactions(
                                          transactions.c.id < str(cursor))))
         rows = connection.execute(query.order_by(transactions.c.occurred_at.desc(),
                                                   transactions.c.id.desc()).limit(limit + 1)).mappings().all()
-        return {"items": [receipt(connection, row) for row in rows[:limit]],
+        return {"items": [reported_receipt(connection, row) for row in rows[:limit]],
                 "next_cursor": rows[limit - 1]["id"] if len(rows) > limit else None}
 
 
@@ -105,4 +120,4 @@ def list_transactions(
 def get_transaction(transaction_id: UUID, request: Request):
     with request.app.state.engine.connect() as connection:
         business_id = identity(connection, request)["id"]
-        return receipt(connection, scoped(connection, transactions, business_id, str(transaction_id)))
+        return reported_receipt(connection, scoped(connection, transactions, business_id, str(transaction_id)))

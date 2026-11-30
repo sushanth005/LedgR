@@ -1,3 +1,4 @@
+import type { InventoryItem, SmsEvidence, StockMovement } from "./types";
 import type {
   Session, DashboardMetrics, Receipt, Customer, CustomerDetail,
   Product, Draft, Inquiry, Paginated, ApiError,
@@ -37,13 +38,18 @@ async function request<T>(method: string, path: string, body?: unknown, headers?
 
 export const api = {
   // Auth
-  createDemo: () => request<Session>("POST", "/api/v1/auth/demo", {}),
+  createDemo: (sample_data = false) => request<Session>("POST", "/api/v1/auth/demo", { sample_data }),
+  resetDemo: () => request<Session>("POST", "/api/v1/auth/demo/reset", { approval: "reset_demo" }),
   register: (data: { email: string; password: string; display_name: string; business_name: string; category: string; locale?: string }) =>
     request<Session>("POST", "/api/v1/auth/register", data),
   login: (email: string, password: string) =>
     request<Session>("POST", "/api/v1/auth/login", { email, password }),
   getSession: () => request<Session>("GET", "/api/v1/auth/session"),
   logout: () => request<void>("POST", "/api/v1/auth/logout"),
+
+  updateProfile: (business_name: string, locale: string) =>
+    request<Session>("PUT", "/api/v1/workspace/profile", { business_name, locale }),
+  exportWorkspace: () => request<unknown>("GET", "/api/v1/workspace/export"),
 
   // Dashboard
   getDashboard: (from?: string, to?: string) => {
@@ -67,6 +73,19 @@ export const api = {
     return request<Paginated<Receipt>>("GET", `/api/v1/transactions${qs ? "?" + qs : ""}`);
   },
   getTransaction: (id: string) => request<Receipt>("GET", `/api/v1/transactions/${id}`),
+  getSms: () => request<{ items: SmsEvidence[] }>("GET", "/api/v1/reconciliation/sms"),
+  addSms: (message: string, received_at: string) =>
+    request<SmsEvidence>("POST", "/api/v1/reconciliation/sms", { message, received_at }),
+  matchSms: (id: string, payment_id: string) =>
+    request<SmsEvidence>("POST", `/api/v1/reconciliation/sms/${id}/match`, { payment_id }),
+  getInventory: (q = "") => request<{ items: InventoryItem[] }>("GET", `/api/v1/inventory${q ? "?q=" + encodeURIComponent(q) : ""}`),
+  stockHistory: (id: string) => request<{ items: StockMovement[]; aliases: string[] }>("GET", `/api/v1/inventory/${id}/movements`),
+  stockSettings: (id: string, low_threshold: number, purchase_price_paise: number | null, unit_price_paise: number | null) =>
+    request<InventoryItem>("PUT", `/api/v1/inventory/${id}/settings`, { low_threshold, purchase_price_paise, unit_price_paise }),
+  adjustStock: (id: string, delta: number, key: string) =>
+    request<StockMovement>("POST", `/api/v1/inventory/${id}/movements`, { delta, approval: "adjust_stock" }, { "Idempotency-Key": key }),
+  reverseTransaction: (id: string, key: string) =>
+    request<Receipt>("POST", `/api/v1/transactions/${id}/reverse`, { approval: "reverse" }, { "Idempotency-Key": key }),
 
   // Customers
   getCustomers: (params?: { q?: string; cursor?: string; limit?: number }) => {
@@ -77,6 +96,10 @@ export const api = {
     const qs = sp.toString();
     return request<Paginated<Customer>>("GET", `/api/v1/customers${qs ? "?" + qs : ""}`);
   },
+  addCustomerAlias: (id: string, alias: string) =>
+    request("POST", `/api/v1/customers/${id}/aliases`, { alias, confirmed: true }),
+  renameCustomer: (id: string, display_name: string) =>
+    request<Customer>("PUT", `/api/v1/customers/${id}`, { display_name }),
   getCustomer: (id: string) => request<CustomerDetail>("GET", `/api/v1/customers/${id}`),
   createCustomer: (display_name: string) => request<Customer>("POST", "/api/v1/customers", { display_name }),
 
@@ -98,7 +121,7 @@ export const api = {
   turnDraft: (
     id: string,
     revision: number,
-    input: { transcript?: string; customer_id?: string; product_id?: string; replace?: boolean },
+    input: { transcript?: string; customer_id?: string; product_id?: string; new_customer_name?: string; replace?: boolean },
   ) => request<Draft | (Inquiry & { draft?: Draft })>("POST", `/api/v1/drafts/${id}/turns`, { revision, ...input }),
   cancelDraft: (id: string, revision: number) =>
     request<Draft>("POST", `/api/v1/drafts/${id}/cancel`, { revision }),

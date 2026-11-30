@@ -58,40 +58,56 @@ function fallbackKey(businessId: string): string {
 }
 
 export async function loadVoiceState(businessId: string): Promise<PersistedVoiceState | null> {
+  let fallback: PersistedVoiceState | null = null;
   try {
-    const db = await openDb();
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readonly");
+    const raw = localStorage.getItem(fallbackKey(businessId));
+    const stored = raw ? JSON.parse(raw) as PersistedVoiceState : null;
+    if (stored?.businessId === businessId) fallback = stored;
+  } catch {
+    // IndexedDB can still be available.
+  }
+  let db: IDBDatabase | undefined;
+  try {
+    db = await openDb();
+    const transaction = db.transaction(STORE_NAME, "readonly");
+    const indexed = await new Promise<PersistedVoiceState | null>((resolve, reject) => {
+      const tx = transaction;
       const store = tx.objectStore(STORE_NAME);
       const req = store.get(businessId);
       req.onsuccess = () => resolve((req.result as PersistedVoiceState | undefined) ?? null);
       req.onerror = () => reject(req.error);
+      tx.onabort = () => reject(tx.error);
     });
+    if (!indexed || (fallback && fallback.updatedAt > indexed.updatedAt)) return fallback;
+    return indexed;
   } catch {
-    try {
-      const raw = localStorage.getItem(fallbackKey(businessId));
-      return raw ? (JSON.parse(raw) as PersistedVoiceState) : null;
-    } catch {
-      return null;
-    }
+    return fallback;
+  } finally {
+    db?.close();
   }
 }
 
-export async function saveVoiceState(state: PersistedVoiceState): Promise<void> {
+export async function saveVoiceState(state: PersistedVoiceState): Promise<boolean> {
+  let db: IDBDatabase | undefined;
   try {
-    const db = await openDb();
+    db = await openDb();
+    const tx = db.transaction(STORE_NAME, "readwrite");
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readwrite");
       tx.objectStore(STORE_NAME).put(state);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
     });
+    return true;
   } catch {
     try {
       localStorage.setItem(fallbackKey(state.businessId), JSON.stringify(state));
+      return true;
     } catch {
-      // ignore storage quota errors
+      return false;
     }
+  } finally {
+    db?.close();
   }
 }
 

@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Query, Request
 from pydantic import Field, StrictBool
-from sqlalchemy import func, insert, or_, select
+from sqlalchemy import func, insert, or_, select, update
 
 from .accounting import RECEIVABLE, receipt, signed_receivable
 from .common import Input, Problem, identity, normalized, now, scoped, uid
@@ -17,6 +17,15 @@ class CustomerInput(Input):
 class AliasInput(Input):
     alias: str = Field(min_length=1, max_length=100)
     confirmed: StrictBool
+
+
+def insert_customer(connection, business_id, display_name):
+    customer_id = uid()
+    connection.execute(insert(customers).values(
+        id=customer_id, business_id=business_id, display_name=display_name,
+        normalized_name=normalized(display_name), created_at=now(),
+    ))
+    return customer_id
 
 
 def customer_query(business_id):
@@ -40,11 +49,7 @@ def create_customer(data: CustomerInput, request: Request):
             aliases.c.business_id == business_id, aliases.c.normalized_name == name,
         )):
             raise Problem(409, "alias_in_use", "That name is already assigned as a confirmed alias.")
-        customer_id = uid()
-        connection.execute(insert(customers).values(
-            id=customer_id, business_id=business_id, display_name=data.display_name,
-            normalized_name=name, created_at=now(),
-        ))
+        customer_id = insert_customer(connection, business_id, data.display_name)
         return {"id": customer_id, "display_name": data.display_name, "outstanding_paise": 0}
 
 
@@ -85,6 +90,28 @@ def get_customer(customer_id: str, request: Request):
         ).order_by(transactions.c.occurred_at.desc(), transactions.c.id.desc()).limit(10)).mappings()
         result["recent_transactions"] = [receipt(connection, row) for row in recent]
         return result
+
+
+@router.put("/{customer_id}")
+def rename_customer(customer_id: str, data: CustomerInput, request: Request):
+    name = normalized(data.display_name)
+    if not name:
+        raise Problem(422, "invalid_name", "Enter a name containing letters or numbers.")
+    with write(request.app.state.engine) as connection:
+        business_id = identity(connection, request)["id"]
+        scoped(connection, customers, business_id, customer_id)
+        conflict = connection.scalar(select(aliases.c.id).where(
+            aliases.c.business_id == business_id, aliases.c.normalized_name == name,
+            aliases.c.customer_id != customer_id,
+        ))
+        if conflict:
+            raise Problem(409, "alias_in_use", "That name is assigned to another customer.")
+        connection.execute(update(customers).where(
+            customers.c.business_id == business_id, customers.c.id == customer_id,
+        ).values(display_name=data.display_name, normalized_name=name))
+        return dict(connection.execute(customer_query(business_id).where(
+            customers.c.id == customer_id,
+        )).mappings().one())
 
 
 @router.post("/{customer_id}/aliases", status_code=201)

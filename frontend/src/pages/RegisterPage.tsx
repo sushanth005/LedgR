@@ -19,6 +19,7 @@ export function RegisterPage() {
     display_name: "",
     business_name: "",
     category: "",
+    locale: "en",
     email: "",
     password: "",
   });
@@ -43,6 +44,7 @@ export function RegisterPage() {
         display_name: form.display_name.trim(),
         business_name: form.business_name.trim(),
         category: form.category,
+        locale: form.locale,
         email: form.email.trim(),
         password: form.password,
       });
@@ -137,6 +139,16 @@ export function RegisterPage() {
               ))}
             </select>
           </div>
+
+          <label className="block text-sm font-medium text-[#243b53]">
+            Preferred language
+            <select value={form.locale} onChange={(event) => update("locale", event.target.value)}
+              className="mt-1 w-full min-h-[48px] rounded-xl border border-slate-300 bg-white px-4">
+              <option value="en">English</option>
+              <option value="te">తెలుగు</option>
+              <option value="hi">हिन्दी</option>
+            </select>
+          </label>
 
           {/* Email */}
           <div>

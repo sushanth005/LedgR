@@ -23,7 +23,7 @@ const features = [
 
 export function WelcomePage() {
   const navigate = useNavigate();
-  const { startDemo } = useAuth();
+  const { startDemo, error } = useAuth();
 
   return (
     <div className="flex min-h-screen flex-col bg-gradient-to-b from-[#102a43] via-[#1a3a5c] to-[#243b53] text-white">
@@ -67,6 +67,12 @@ export function WelcomePage() {
         >
           Try Demo
         </button>
+
+        <button type="button" onClick={() => startDemo(true)}
+          className="min-h-[44px] px-4 font-medium text-emerald-300">
+          Load Sample Shop Data
+        </button>
+        {error && <p role="alert" className="text-sm text-white">{error}</p>}
 
         <div className="flex items-center gap-6 text-sm">
           <button

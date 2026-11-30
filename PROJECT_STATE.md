@@ -6,7 +6,7 @@ LedgR provides voice-first bookkeeping for Indian micro-businesses, initially Te
 
 ## B. Current development snapshot
 
-Verified 29 November 2026, 22:26 IST. Automated Phase 4 acceptance passed on the isolated Compose instance at http://127.0.0.1:3031. Phase 4 remains open for live microphone dictation and audible regional TTS. Checkout is main at 0a9ac7d with uncommitted integration fixes, tests and documentation. The regular site and ledger on port 3000 were left intact.
+Verified 30 November 2026, 07:42 IST. Phase 5 is implemented and passed automated review checks on the isolated Compose instance at http://127.0.0.1:3031. Checkout is main at 5611a5b with uncommitted Phase 4 follow-up and Phase 5 changes. The regular site and ledger on port 3000 were left intact. The live Wispr Flow and device TTS release gate remains open.
 
 ## C. Current technology stack
 
@@ -20,8 +20,9 @@ Python 3.13 in Docker, FastAPI, Pydantic, SQLAlchemy Core 2.0.45, Alembic 1.17.2
 | backend/app/auth.py, common.py, customer_api.py | Scoped sessions, demo seeds, customer records and explicit alias confirmation |
 | backend/app/accounting.py, draft_api.py | Journal rules, receipt assembly, revision-bound approval, atomic posting and replay |
 | backend/app/parser.py, reports.py | Transcript interpretation, clarification and IST report queries |
+| backend/app/number_normalization.py | Original and normalised transcript representations, multilingual number composition, INR words, decimal forms and non-monetary context |
 | backend/app/catalog.py, voice_queries.py, voice_text.py | Scoped product matching and quantity normalization, read-only voice queries and localized speech strings |
-| backend/migrations/, backend/tests/ | Migrations 0001–0002, file-backed tests and API integration cases (21 unittest cases) |
+| backend/migrations/, backend/tests/ | Migrations 0001–0002, file-backed tests and API integration cases (36 unittest cases) |
 | frontend/src/api.ts, types.ts | Typed API client and shared Phase 4 TypeScript interfaces (drafts, products, inquiries, speech, receipts) |
 | frontend/src/App.tsx, main.tsx | Application routing, entry point and auth-gated navigation |
 | frontend/src/contexts/AuthContext.tsx, WorkspaceContext.tsx | Session management and shared workspace refresh + voice launcher state |
@@ -40,7 +41,7 @@ Python 3.13 in Docker, FastAPI, Pydantic, SQLAlchemy Core 2.0.45, Alembic 1.17.2
 | Keyless Docker and persistent SQLite | TESTED | Built and started backend + frontend cleanly on port 3000 with no `.env` or API keys |
 | Authentication, demo isolation, customers and aliases | TESTED | Backend suite + browser Demo launch, Logout, Customer detail & aliases verified |
 | Accounting, repayments, drafts and idempotency | TESTED | 21 backend unittests + browser split sale, correction, repayment and replay checks |
-| Multilingual transcript parser, catalog and voice queries | TESTED | 21 backend unittests + browser Telugu/Hindi/English sales, product sale, queries |
+| Multilingual transcript parser, catalog and voice queries | TESTED | Spoken and written amount fixtures, all ten reported transcripts, and browser cash/UPI split previews |
 | Dashboard and history APIs | TESTED | IST date boundaries, paging, revenue unaffected by repayments |
 | Welcome screen and demo workspace | TESTED | Browser E2E verified Logout -> Welcome -> Try Demo (`₹0` initial metrics) |
 | Movable, expandable, semi-transparent floating voice widget | TESTED | Browser verified drag + reset position, expand/compact sizing, frosted backdrop, 10 states, mobile 390px and desktop 1280px |
@@ -51,7 +52,8 @@ Python 3.13 in Docker, FastAPI, Pydantic, SQLAlchemy Core 2.0.45, Alembic 1.17.2
 | Auto-refresh across Dashboard, Transactions & Customers | TESTED | Browser verified immediate Dashboard, Recharts bar chart, Transactions list/receipt modal and Customer detail updates after confirmation |
 | Offline detection and interrupted-confirm replay | TESTED | Browser verified offline controls, failed draft restore retry, stale revision refresh, and exact-key replay after a lost commit response and reload. |
 | Responsive mobile bottom nav & desktop sidebar | TESTED | Browser verified `1280x800` desktop sidebar and `390x844` mobile bottom nav with zero horizontal overflow |
-| Stock tracking, multi-item sales, reversals, SMS reconciliation, advanced reporting | DEFERRED | See roadmap |
+| Phase 5 assistant, reversals, simulated SMS, inventory, reminder preview and offline recovery | TESTED | API and browser feature tests in docs/TEST_REPORT.md |
+| Multi-item sales, live bank settlement and advanced reporting | DEFERRED | Outside the implemented Phase 5 scope |
 | Native Android, advanced offline recognition and cloud sync | DEFERRED | Finale |
 
 ## F. Architecture and data flow
@@ -60,11 +62,11 @@ Nginx proxies same-origin `/api/` requests to FastAPI on port 3000. Opaque cooki
 
 ## G. Database state
 
-Alembic upgrades to revision 0002 at startup. SQLite uses WAL, foreign keys and a five-second busy timeout. Compose mounts `ledgr_data` at `/data` and uses `/data/ledgr.sqlite3`. New demos seed three customers (`Ramesh`, `Suresh`, `Anita`), Ramesh aliases, `Sugar` and `Rice` with Hindi and Telugu aliases, and zero financial postings. Posted product snapshots are immutable alongside journal, transaction, payment, audit and idempotency rows. See `docs/DATABASE_SCHEMA.md`.
+Alembic upgrades to revision 0005 at startup. SQLite uses WAL, foreign keys and a five-second busy timeout. Compose mounts `ledgr_data` at `/data`. New demos seed three customers and Sugar and Rice with regional aliases, and zero financial postings. Phase 5 adds immutable reversal and stock movement records and separate simulated SMS evidence. Tracking is opt-in per product. See docs/DATABASE_SCHEMA.md.
 
 ## H. API implementation status
 
-Backend APIs and contracts were preserved without modification. Public health and auth routes, scoped customer, alias and catalog routes, draft lifecycle endpoints (`create`, `get`, `turns` with `customer_id` / `product_id` / `replace`, `confirm`, `cancel`), read-only voice queries, transaction history (`method=cash|upi|credit`) and dashboard are implemented and integrated in `frontend/src/api.ts`. OpenAPI is at `/api/openapi.json` and Swagger UI at `/api/docs`. UPI remains `pending_verification`.
+Existing draft, confirmation and ledger contracts remain compatible. Draft previews can include `total_inferred: true` when the unambiguous cash and UPI amounts supply the total, and the widget shows how it was calculated. Spoken amounts use the existing integer-paise fields. OpenAPI is at `/api/openapi.json` and Swagger UI at `/api/docs`. UPI remains `pending_verification`.
 
 ## I. Frontend implementation status
 
@@ -91,6 +93,18 @@ Compose starts with `docker compose up -d --build --wait` and no `.env`. `LEDGR_
 
 ## M. Work in progress
 
+P9-T01A release stabilization addresses the findings in docs/AUDIT_REPORT.md. Feature development is frozen. The local app is on port 3000 with its existing volume.
+
+P5-T02–P5-T08 are implemented and verified for independent review. Start with backend/tests/test_phase5.py and docs/API_REFERENCE.md. The operational UI entry points are the Voice Copilot, /inventory and /reconciliation.
+
+P4-T08 is tested. Unnamed, fully paid voice bills remain walk-in sales with no customer record. Generic descriptions no longer trigger customer creation. All 40 backend tests and both browser viewports passed. Credit and repayment still need a customer account.
+
+P4-T07 is tested on the isolated port 3031 stack. A spoken sale can suggest a new customer name. Reviewing and adding the customer updates the draft revision, and bill approval remains separate. All 39 backend tests, TypeScript, and both Edge viewport runs passed.
+
+P4-T06 is tested and deployed on the isolated port 3031 stack. Billed-and-paid phrasing now previews the total, cash and remaining credit. Unmatched credit customers must be resolved before approval. All 37 backend tests and both Edge viewport runs passed.
+
+P4-T05 is complete. Previously the parser only folded Unicode digits and missed the shopping and tender cues. The reusable number normaliser now runs before classification and extraction, with clarification for ambiguous inputs. Browser coverage checks the ₹200/₹100/₹100/₹0 preview and the inferred-total note.
+
 P4-T04 automated acceptance is complete. The physical-device gate is still open. Windows lists Wispr Flow in the Start menu, but microphone capture, client sign-in and audible regional TTS were not verified. The configured isolated stack is available on port 3031.
 
 ## N. Pending tasks
@@ -102,7 +116,7 @@ P4-T04 automated acceptance is complete. The physical-device gate is still open.
 ## O. Known bugs and blockers
 
 - **LEDGR-001.** Sandboxed `docker info` returned access denied on Docker Desktop engine pipe; host execution works normally.
-- **LEDGR-003.** Deterministic parser handles documented vocabulary, digit amounts, and regional units (`పావు కిలో`, `అర కిలో`, etc.); spelled-out monetary words and live ASR noise profiles await real-device testing.
+- **LEDGR-003.** The spoken-number defect is fixed for the tested English, Telugu, Hindi and Romanised forms. Unfamiliar or ambiguous wording can still require clarification. Microphone and recognition quality under noise need real-device tests.
 - **LEDGR-004 (Resolved).** Fixed `TransactionsPage` filter chips from invalid `sale`/`repayment`/`expense` values (which caused HTTP 422 on `method`) to `All`, `Cash`, `UPI`, and `Credit` matching `GET /api/v1/transactions`.
 - **LEDGR-005 (Observation).** On desktop hosts without a `te-IN` or `hi-IN` speech synthesis voice pack installed, browser TTS surfaces `"No te-IN speech voice available on this device; shown visually."` and renders responses visually without falsely claiming audio playback.
 
@@ -113,6 +127,7 @@ P4-T04 automated acceptance is complete. The physical-device gate is still open.
 - **PASS**: `docker compose up -d --build --wait` (both `ledgr-backend-1` and `ledgr-frontend-1` healthy on `http://localhost:3000`, `GET /api/health` -> `{"status":"ok"}`, `GET /` -> HTTP 200).
 - **PASS**: Automated headless Chromium browser E2E against `http://localhost:3000` (Welcome/Demo, movable/expandable semi-transparent Voice Copilot, flagship Telugu split sale + 2 corrections + spoken confirmation `Save చెయ్యి`, Telugu sugar quantity sale + cancellation, Hindi repayment + clarification + button confirmation, Today sales & Ramesh credit queries, persistent unfinished draft across `page.reload()`, auto-refresh of Dashboard + Recharts + Transactions + Customers, `1280x800` desktop & `390x844` mobile layouts).
 - **Current PASS**. All 22 backend tests and TypeScript check passed. The Vite Docker build passed with its bundle-size warning. The Playwright suite passed at 1280×800 and 390×844, including stale error recovery, offline draft restore, lost-response exact replay and persisted totals after recreation.
+- **P4-T05 PASS**. 36 backend tests including all ten supplied transcripts, TypeScript and keyless Docker rebuild. The browser passed at 1280×800 and 390×844 with the original spoken-number text and visible split paise values.
 - **NOT_RUN**. Live microphone dictation and actual device playback. See docs/TEST_REPORT.md.
 
 ## Q. Architectural decisions
@@ -127,9 +142,50 @@ Built movable/expandable/semi-transparent `VoiceCopilot`, `DraftPreviewCard`, `I
 
 ## S. Exact next steps
 
-1. Follow the manual acceptance checklist in docs/TEST_REPORT.md against the isolated stack at http://127.0.0.1:3031 with a fresh demo. Test Wispr dictation and audible locale voices, and record the OS, browser, phrases, actual inserted strings and playback evidence.
-2. Update P3-T01 and P4-T04 only after the device checks pass. Then continue release acceptance and submission.
+1. For independent Phase 5 review run `python -m unittest discover -s tests -v` from backend and `npx tsc --noEmit` from frontend. Expect 49 passing backend tests and no TypeScript errors.
+2. Follow the isolated Compose commands in docs/TEST_REPORT.md, appending `--restart` to the browser test command. Expect both viewports to pass with state preserved across container recreation.
+3. Run the manual dictation and audible TTS checklist against a fresh demo. Update P3-T01 and P4-T04 after recording device evidence. For WhatsApp, review the prefilled message and contact selection on the target device.
 
 ## T. Handover summary
 
 Browser-to-ledger acceptance passed in isolated Compose, including the network-loss paths. Targeted fixes retain unsent text and pending approvals, preserve other legs of a split repayment, and resolve query candidates through scoped IDs. Phase 4 remains open until actual microphone dictation and audible TTS are witnessed.
+
+Spoken-number normalisation is verified through the browser and API. The backend keeps the submitted transcript separate from the normalised text, and revision-bound approval still controls all financial writes. See the P4-T05 results in docs/TEST_REPORT.md.
+
+## 2026-11-30 audit stabilization handover
+
+- P1-01 through P1-04 address punctuation in statement drafts, explicit approval, recoverable credit clarification, single-tender corrections, utility expenses, comma-separated names and regional units. The existing accounting engine remains authoritative.
+- P1-05 and P1-06 add a scoped repayment customer picker, nameless history choices, a generic repayment shortcut and a registration language selector. P1-07 adds opt-in canonical HTTPS origin handling. P1-09 bounds concurrent scrypt hashing to one operation per worker.
+- P1-08 essentials include date controls, report customer names, in-receipt reversal, customer alias and reminder actions, inventory price inputs, duplicate catalogue-name protection, mobile bottom spacing, settings and scoped JSON export. Remaining items are transaction free-text search, dashboard date presets and expanded charts/lists, and CSV export. They are deferred under feature freeze.
+- P0-04 ships a separately selectable synthetic shop and an explicitly approved reset. Old demo journals remain in SQLite after session rotation. P0-03 textual guides, README and a draft pitch PDF are present. The demo recording and publication remain open.
+- P0-01 local Compose startup is available at http://127.0.0.1:3000. Existing in-progress changes are still in the working tree. Publication and final source/originality review remain open. P0-02 live microphone dictation and audible Telugu/Hindi playback remain NOT_RUN.
+
+Next handover step: open docs/DEMO_SCRIPT.md and follow the timed flow with a signed-in Wispr Flow installation on the running local stack. Record the actual mixed-language transcript and whether Telugu and Hindi are audible in docs/TEST_REPORT.md. Then record and verify the demo video duration, review the patch and organiser rules, and obtain publication authorization. For local regression from the root, run `cd backend` then `python -m unittest discover -s tests` and expect 55 passes. The isolated browser test command is recorded in docs/TEST_REPORT.md.
+
+Final local evidence: 55 backend tests, TypeScript, keyless localhost Compose, and isolated Edge at 1280×800 and 390×844 passed. Edge verified persisted receipts across container recreation. The mobile smoke verified sample setup, profile edit and data export, receipt reversal, price conversion, unnamed repayment selection and approved reset. The pitch PDF has six rendered pages and selectable text.
+
+## Product-level re-audit
+
+The new product brief reopens scoped Round 2 work. Start with the isolated browser route audit, close actionable P0 gaps in interface language and exact voice acceptance, and preserve the existing approval and ledger design. Track full-product gaps separately.
+
+## Product audit implementation handover
+
+The scoped product review adds the shared interface dictionary in frontend/src/lib/interfaceLanguage.tsx. Existing authenticated workspace locale now drives navigation, core screens, document language and copilot controls independently of recognition and TTS preferences. The parser now accepts the exact reviewed Telugu/English approval, goods-purchased vocabulary and more quantity expressions. Explicit advance or prepayment terms produce a read-only localized unsupported response before sale/repayment inference. Reminder previews became editable and use only the reviewed text in the external link.
+
+Evidence is in docs/PRODUCT_AUDIT.md, docs/UI_UX_AUDIT.md, docs/MULTILINGUAL_AUDIT.md, docs/TEST_REPORT.md and docs/FINAL_READINESS.md. Validation included 58 backend tests, TypeScript and 32 desktop/mobile screenshots from synthetic demo workspaces. The normal app listens on port 3000 and the isolated Edge test stack listens on 3031. There are no schema or runtime dependency changes. Uncommitted prior work remains in the working tree.
+
+Next: use docs/DEMO_SCRIPT.md on a signed-in Wispr Flow device with Telugu and Hindi speech voices. Run the exact transcripts, observe the microphone and audio, and enter device model, browser/OS, actual transcript and playback outcome in docs/TEST_REPORT.md. Local rerun uses `cd backend; python -m unittest discover -s tests` (expect 58). Browser checks use Python 3.14 and the Playwright target path in docs/TEST_REPORT.md. Continue localization of secondary UI and native accessibility only after recording remaining release gates. Customer advances require a separate liability design before any accounting implementation.
+
+Final product audit acceptance passed for keyless Compose, desktop/mobile Edge with isolated container recreation, and dashboard/copilot bounds across all ten requested widths. Device playback and signed-in microphone checks still govern submission readiness.
+
+## Feature completion follow-up
+
+Prioritize scoped catalogue search, customer name editing and database-backed dashboard summaries. Keep ledger postings and schema intact. Verify the changed interactions alongside the existing voice suite.
+
+### Feature completion handover
+
+Changed customer_api.py, inventory.py, api.ts, CustomerDetailPage.tsx, InventoryPage.tsx, DashboardPage.tsx and interfaceLanguage.tsx. The customer name update preserves customer identity, confirmed aliases, receivable and history. Inventory search resolves catalogue labels and aliases in the same workspace. Dashboard uses date-scoped recent receipts and actual tracked low-stock quantities. No schema, ledger or dependency changes.
+
+Validation: 59 backend tests, TypeScript and frontend production build passed. Final desktop/mobile Edge acceptance passed with isolated container recreation, and the mobile smoke covered rename and inventory search. Reproduce with `python -m unittest discover -s tests` in backend and the Python 3.14 Playwright commands in docs/TEST_REPORT.md. Next, run the independent financial regression and follow docs/DEMO_SCRIPT.md with a signed-in Wispr Flow installation and regional TTS voices. Unfinished scope includes full translations, phone/merchant profile editing, product metadata editing, advanced assistant context/analytics and advances.
+
+The final responsive sweep passed on the three changed routes across 320–1920 px. Updated production Compose is available on port 3000.

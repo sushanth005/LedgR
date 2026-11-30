@@ -125,3 +125,71 @@ Replaced the preliminary Phase 3 voice modal with a movable, expandable, semi-tr
 - Preserved submitted text until parsing succeeds and retained draft references through failed restore requests. Persisted the exact approval before sending it and kept draft actions disabled while its outcome was unknown. Fixed delayed focus overwriting the saved state.
 - Corrected split repayment edits so changing one tender preserves the other. Added scoped query candidate selection that leaves an open transaction draft unchanged. TTS now waits for a matching language voice and renders a visual fallback when none is available.
 - Added the repeatable voice browser suite and split repayment regression test. All 22 backend tests, TypeScript, keyless Compose build, desktop/mobile browser acceptance and persistence after recreation passed. Live microphone insertion and audible regional voice remain the Phase 4 acceptance gate. No schema or production dependency changes.
+
+## 2026-11-29 — P4-T05 spoken-number parsing
+
+The voice parser previously folded Unicode digits only and depended on limited sale keywords. Added deterministic number composition before intent classification for draft creation and corrections, plus contextual shopping, payment and credit vocabulary. The original transcript remains available separately. INR words and paise are handled without floating-point accounting, and supported quantities, phone numbers, dates and references are kept out of the monetary interpretation.
+
+Added a visible note for split totals calculated from cash and UPI, and script aliases for new demo customers. Explicit revision-bound approval and the accounting engine are unchanged. All ten reported transcripts passed API regression tests. The full 36-test backend suite, type checking and the isolated desktop/mobile browser suite passed. No schema, runtime dependency or API-key changes.
+
+## 2026-11-29 — P4-T06 billed-and-paid voice phrasing
+
+Recognize “billed” as a sale cue and phrases such as “in cash” and “via UPI” as payment labels after an amount. The reported pattern now previews ₹500 total, ₹200 cash and ₹300 credit. If no customer matches, the amounts remain visible and approval waits for customer selection.
+
+## 2026-11-29 — P4-T07 new customers in voice bills
+
+Suggest an unfamiliar name from a spoken bill or follow-up. The copilot lets the merchant review the name and add or match the customer inside the current draft. The API creates and attaches the customer in one revision-checked database operation. The merchant still separately confirms the bill.
+
+## 2026-11-29 — P4-T08 walk-in voice bills
+
+Generic wording such as “a customer”, “unknown customer” and “walk-in customer” no longer triggers customer creation on a fully paid bill. Confirmed walk-in cash and UPI sales use a null customer ID. Credit and repayments still require a customer account.
+
+## 2026-11-29 — P5-T02 assistant reports
+
+Added recorded UPI and historical total-expense questions, localized spoken UPI totals and sample prompts to the existing copilot.
+
+## 2026-11-29 — P5-T03 transaction reversal
+
+Added immutable reversal records, compensating postings and scoped approval replay. The copilot shows the financial impact before confirmation. Dashboard and history reflect the reversal without deleting the original.
+
+## 2026-11-29 — P5-T04 simulated SMS
+
+Added a synthetic inbox, amount and reference extraction, a 15-minute matching window, one-to-one matched payments and explicit ambiguous selection. Ledger UPI remains pending real verification.
+
+## 2026-11-29 — P5-T05 inventory
+
+Added product tracking settings, base-unit stock history, purchase and selling prices, and reviewable voice adjustments. Approved tracked sales decrement stock and approved sale reversals restore it. Low-stock answers use actual movements and thresholds.
+
+## 2026-11-29 — P5-T06 payment reminders
+
+Added scoped voice customer selection and a localized outstanding-balance message preview. The approval link opens WhatsApp with prefilled text so the merchant can choose a contact and send it.
+
+## 2026-11-30 — P5-T07 offline recovery
+
+Recovery chooses the newer workspace snapshot across IndexedDB and local storage. Added a browser storage-failure regression and verified preserved input, exact-key confirmation retry and Docker recreation on both viewports.
+
+## 2026-11-30 — P5-T08 multilingual controls and Phase 5 verification
+
+Added Romanised Hindi and Telugu query vocabulary and speech-locale hints. Localized core dictation and bill approval controls through the existing language selector. Spoken amounts now retain the minus sign on negative net reports after reversals. All 49 backend tests, TypeScript, keyless Compose builds and both Edge viewports with container recreation passed.
+
+## 2026-11-30 — Submission audit fixes
+
+- Repaired dictated statement punctuation, approval safety, credit clarification, tender swaps and regional expense, customer and quantity recognition.
+- Added scoped customer selection options, registration language, report date controls and names, receipt reversal, alias and reminder actions, mobile spacing and merchant-readable inventory prices.
+- Added optional synthetic demo data and approved demo reset, workspace profile and scoped JSON export, canonical HTTPS origin configuration, and bounded scrypt concurrency.
+- Replaced the scaffold README and added the five release guides plus a selectable-text pitch draft. Live device evidence, video and publication remain open. See docs/TEST_REPORT.md for executed checks.
+
+Verification passed with 55 backend tests, TypeScript, standard keyless Compose and isolated Edge desktop/mobile including container recreation. The final mobile smoke covered sample setup, profile/export, receipt reversal, inventory price conversion, repayment selection and demo reset.
+
+## 2026-11-30 — Product-level audit and focused refinements
+
+- Routed saved business language through a shared interface dictionary for navigation, primary screen labels and copilot actions. Kept speech interpretation separate.
+- Accepted the complete Telugu/English approval in both frontend and server allowlists. Added goods-purchased vocabulary, three-quarter quantities and dozen units. Made advance and prepayment transcripts read-only until a separate liability model exists.
+- Made reminders editable with an accessible label and a share link built from merchant-reviewed text. Corrected the expense heading for selected dates and documented optional Compose settings in .env.example.
+- Added the four product audit reports and the 15-scenario verification matrix. Captured desktop and Android-sized visual evidence. The real-device and public submission checks remain open.
+
+Verification: 58 backend tests, TypeScript, the keyless build, both Edge suites with container recreation, and the ten-width dashboard/copilot bounds sweep all passed.
+
+## 2026-11-30 — Customer, inventory and dashboard completion
+
+Added scoped name editing and inventory alias search. Added date-scoped recent receipts and current low-stock alerts to the dashboard. Localized the new controls and key chart/action labels. Improved narrow form input sizing after reviewing mobile captures. Backend regression passed 59 tests. TypeScript, production build and final desktop/mobile Edge acceptance passed.

@@ -9,6 +9,7 @@ services:
   backend:
     build: ./backend
     environment:
+      LEDGR_PUBLIC_ORIGIN: ${LEDGR_PUBLIC_ORIGIN:-}
       LEDGR_DB_PATH: ${LEDGR_DB_PATH:-/data/ledgr.sqlite3}
     volumes:
       - ledgr_data:/data

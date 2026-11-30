@@ -2,7 +2,10 @@ import { Routes, Route, Navigate } from "react-router-dom";
 import { useAuth } from "./contexts/AuthContext";
 import { WelcomePage } from "./pages/WelcomePage";
 import { LoginPage } from "./pages/LoginPage";
+import { ReconciliationPage } from "./pages/ReconciliationPage";
+import { InventoryPage } from "./pages/InventoryPage";
 import { RegisterPage } from "./pages/RegisterPage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { TransactionsPage } from "./pages/TransactionsPage";
 import { CustomersPage } from "./pages/CustomersPage";
@@ -34,8 +37,11 @@ export function App() {
   return (
     <Routes>
       <Route element={<AppLayout />}>
+        <Route path="/settings" element={<SettingsPage />} />
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/transactions" element={<TransactionsPage />} />
+        <Route path="/reconciliation" element={<ReconciliationPage />} />
+        <Route path="/inventory" element={<InventoryPage />} />
         <Route path="/customers" element={<CustomersPage />} />
         <Route path="/customers/:id" element={<CustomerDetailPage />} />
         <Route path="*" element={<Navigate to="/dashboard" replace />} />

@@ -1,3 +1,4 @@
+import { useInterfaceLanguage } from "@/lib/interfaceLanguage";
 import React, { useState, useCallback, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -153,6 +154,7 @@ function AddCustomerForm({ onCreated, onCancel }: AddFormProps) {
 /* ------------------------------------------------------------------ */
 
 export function CustomersPage() {
+  const { label } = useInterfaceLanguage();
   const navigate = useNavigate();
   const { refreshVersion } = useWorkspace();
   const [searchTerm, setSearchTerm] = useState("");
@@ -217,7 +219,7 @@ export function CustomersPage() {
       {/* Header */}
       <header className="bg-gradient-to-r from-[#102a43] to-[#243b53] px-5 pb-5 pt-6">
         <div className="flex items-center justify-between">
-          <h1 className="text-xl font-bold text-white">Customers</h1>
+          <h1 className="text-xl font-bold text-white">{label("Customers")}</h1>
           <button
             type="button"
             onClick={() => setShowAddForm(true)}

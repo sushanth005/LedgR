@@ -65,3 +65,122 @@ python tests/voice_e2e.py --url http://127.0.0.1:3031 --channel msedge --restart
 3. With installed Telugu and Hindi voices, listen to the review and query responses. Verify the intended locale, mute and replay by ear. Try a missing voice and confirm the visual answer remains available. Record the OS, browser, Wispr version, voice used, phrase and actual outcome. Use physical Android or iOS if making a platform-specific dictation claim.
 
 Phase 4 stays open until the live checks are recorded.
+
+## P4-T05 spoken amounts
+
+Ran 29 November 2026 on Windows. `python -m unittest discover -s tests -v` passed 36 backend tests, including 14 spoken-number test cases. `tsc --noEmit` passed. The keyless isolated Docker build and `python tests/voice_e2e.py --url http://127.0.0.1:3031 --channel msedge` passed at 1280×800 and 390×844. Browser tests submitted the original words through the widget and verified both the API data and visible numbers.
+
+| Fixture | Actual result |
+|---|---|
+| Two hundred shopping చేశాడు. Hundred cash ఇచ్చాడు. Hundred UPI చేశాడు. | Ready sale, ₹200 total, ₹100 cash, ₹100 UPI and ₹0 credit. No posting before approval. |
+| రమేష్ bill five hundred, two hundred cash, two hundred UPI, మిగతాది ఉధార్. | Ready sale with ₹500 total and ₹100 remaining credit for Ramesh. |
+| సురేష్ వెయ్యి రూపాయలు cash ఇచ్చాడు. | ₹1,000 cash sale matched to Suresh in a new demo. |
+| Ramesh bill five hundred rupees. | ₹500 total, payment-method clarification and a rejected approval attempt. |
+| दो सौ cash और तीन सौ UPI. | ₹200 cash, ₹300 UPI and a disclosed derived total of ₹500. |
+| Cash three hundred కాదు, two hundred. | Cash changed to ₹200 on the next revision. UPI stayed ₹200 and remaining credit recalculated to ₹100. |
+| పావు కిలో sugar అమ్మాను. | Sugar at 250 g with a missing-amount clarification. |
+| రమేష్ old balance లో hundred cash ఇచ్చాడు. | ₹100 cash repayment against existing credit. Revenue stayed at ₹200 in the seeded test. |
+| Sugar price hundred rupees ఆ? | Read-only catalog inquiry and zero transaction records. |
+| Fifteen hundred bill, five hundred cash, remaining credit. | ₹1,500 total, ₹500 cash, ₹1,000 credit and a missing-customer clarification. |
+
+Additional cases covered decimal words, Indian grouping, Telugu and Devanagari digits, mixed scales, Romanised numerals, quantity fractions, dates, identifiers, negation, bargaining, and conflicting amounts. The first normalisation run found Hindi fractional scales rendered an integral value as `150.0`. Fixed the canonical output and reran the suite. Transcript fixtures verify the application text boundary. They do not provide new microphone, Wispr recognition or audible TTS evidence.
+
+## P4-T06 billed-and-paid voice phrasing
+
+The targeted mixed-language regression reproduced HTTP 200 with `intent: unsupported` before the fix. After recognizing “billed” and “in cash”, all 37 backend tests passed. The regression verified ₹500 total, ₹200 cash and ₹300 credit, and verified that an unmatched customer blocks approval without hiding the amounts.
+
+Rebuilt the isolated Compose project on port 3031 and reran the voice browser suite in Edge at 1280×800 and 390×844. Both runs showed the expected sale preview and retained the explicit approval requirement.
+
+## P4-T07 new customers in voice bills
+
+All 39 backend tests passed. Added tests for Telugu name suggestion, spoken name follow-up, exact alias reuse, stale revision rejection, separate bill approval, and reuse of the created customer in a later bill. TypeScript checking passed. Rebuilt the isolated Compose stack and passed Edge at 1280×800 and 390×844 with the suggested editable name and Add customer to draft action.
+
+## P4-T08 anonymous walk-in billing
+
+All 40 backend tests passed. Posted unnamed cash and UPI sales with null customer IDs and an unchanged customer count, including generic labels and “customer was billed”. An anonymous credit sale still required a customer. Edge passed at 1280×800 and 390×844 with a walk-in preview, no add-customer action and enabled bill confirmation.
+
+## P5-T02 assistant
+
+41 backend tests passed. The assistant reported posted UPI separately from pending verification and answered Hindi total expenses from the ledger. Edge desktop and mobile runs against rebuilt Compose verified UPI and expense answers.
+
+## P5-T03 reversal
+
+43 backend tests passed, including double-entry compensation, exact replay, duplicate refusal and settled-credit protection. TypeScript and the two Edge viewports passed for selecting a repayment, previewing the impact, confirming and seeing outstanding credit refresh.
+
+## P5-T04 simulated SMS
+
+44 backend tests passed, including ambiguous matches, duplicate references and payment reuse refusal. TypeScript and both Edge viewports passed the synthetic inbox flow without changing UPI bank status.
+
+## P5-T05 inventory
+
+45 backend tests passed, including half-kilo intake, quarter-kilo sale, stock replay, atomic oversell rejection and reversal stock restoration. TypeScript and both Edge viewports passed voice adjustment review, approval and low-stock results.
+
+## P5-T06 reminders
+
+46 backend tests passed. Partial repayment changed the balance used for the reminder, a zero balance produced no share text, and no financial write occurred. TypeScript and Edge desktop/mobile validated customer selection, the rendered message, and the encoded WhatsApp link. No WhatsApp message was sent.
+
+## P5-T07 offline recovery
+
+47 backend tests and TypeScript passed. The isolated Edge suite passed at 1280×800 and 390×844 with container recreation, lost confirmation response replay, offline controls, and a forced IndexedDB failure followed by recovery of unsent text from the newer local-storage snapshot.
+
+## P5-T08 multilingual controls and final Phase 5 regression
+
+On 30 November 2026, the backend suite passed 49 tests. It covered Romanised queries against posted amounts, negative net sales after a later-day reversal, cross-workspace isolation and the SMS time window. TypeScript and Compose config validation passed. The final isolated Compose build started with no .env or API keys.
+
+The full Edge suite ran at 1280×800 and 390×844 with `--restart`. Both runs passed the existing voice transaction, reversal, inventory, simulated inbox, reminder and offline paths plus actual rendering of Hindi and Telugu controls. The suite verified the WhatsApp preview link without opening it or sending a message. Physical Wispr Flow microphone capture and audible device TTS remain manual checks.
+
+## 2026-11-30 — Submission audit regression
+
+| Check | Observed result |
+| --- | --- |
+| Backend `python -m unittest discover -s tests` | 49 passed after the initial parser changes. The first expanded run exposed an order-dependent inventory assertion in the test. After selecting Sugar by name and adding export coverage, the final suite passed 55 tests. |
+| Frontend `node_modules/.bin/tsc --noEmit` | Passed after the frontend changes. |
+| `docker compose config --quiet` and `docker compose up --build --detach --wait` | Passed. The standard listener at 127.0.0.1:3000 returned `{"status":"ok"}` through Nginx. No .env was present and Compose requires no provider keys. The Vite production build passed with a bundle-size warning. |
+| `python tests/voice_e2e.py --url http://127.0.0.1:3031 --channel msedge --restart` | Passed at 1280×800 and 390×844 after the final app build. The main flow verified multilingual input, preview and correction, explicit approval, replay without duplicate sales, repayment, dashboard refresh, reversals, synthetic SMS, inventory, reminder preview, browser recovery and persisted receipts after isolated container recreation. The final mobile submission smoke passed sample setup, profile edit, scoped JSON download, receipt reversal with impact preview, INR-to-paise inventory pricing, unnamed repayment customer selection and confirmed demo reset. |
+| Reverse proxy | TestClient verified an explicitly configured HTTPS origin, issuance of a Secure cookie and refusal of a foreign origin. A live TLS terminator was not exercised. |
+| Pitch draft | Six pages, 10,582 bytes. Text extraction and page rendering succeeded. |
+
+The browser tests insert transcript text into the focused field and use a synthetic speech-voice fixture. Live Wispr Flow microphone capture and audible Telugu and Hindi device playback remain **NOT_RUN**. No real bank SMS, independent bank settlement, WhatsApp delivery, submission video or repository publication was exercised. The test Compose project uses a separate volume. The normal localhost instance and its existing volume remain running.
+
+P1-08 remaining under the feature freeze: transaction free-text search, dashboard date presets and expanded charts/lists, and CSV export. Browser draft recovery does not provide a cached offline app shell.
+
+## 2026-11-30 — Comprehensive product-audit scenarios
+
+Run the backend from backend with `python -m unittest discover -s tests`. Run Edge from the repository root with `py -3.14 tests/voice_e2e.py --url http://127.0.0.1:3031 --channel msedge --restart` and `py -3.14 tests/product_audit.py --output output/audit/final`. The Playwright path in this workspace is `.venv/playwright`, and its greenlet wheel requires Python 3.14. The isolated Compose project is `ledgr-phase4-e2e` with frontend port overridden to 3031.
+
+| ID | Expected | Actual and evidence | Result |
+| --- | --- | --- | --- |
+| 01 | Mixed Telugu/English bill resolves to Ramesh with ₹500 total and ₹200/₹200/₹100 split | Exact transcript passed in test_submission_audit.py. Microphone input not exercised. | PASS (transcript) |
+| 02 | Cash changes to ₹250, credit to ₹50, UPI stays ₹200 | Exact transcript and new revision verified; stale approval regression remains covered. | PASS |
+| 03 | “సరే, save చెయ్యి.” approves one exact revision and updates ledger | Exact phrase posted once in the API regression. Edge replay and persistence suite verifies the browser path. Actual audio not exercised. | PASS (transcript) |
+| 04 | ₹20 repayment leaves ₹30 outstanding; revenue stays ₹500 | Exact transcript passed in test_submission_audit.py after the corrected sale. Baseline ₹50 repayment scenario also verifies ₹500 revenue, ₹250 cash, ₹200 UPI and ₹50 outstanding. | PASS |
+| 05 | Today’s sales from records with visible response | API and browser query covered, with a mocked TTS bridge. | PASS |
+| 06 | Quarter-kilo sugar matches 250 g and insufficient amount requests clarification | test_voice.py and test_spoken_amounts.py. Stock is changed in the approved path only. | PASS |
+| 07 | Duplicate signed-in customer names require selection | test_backend.py ambiguity and no commit before selection. | PASS |
+| 08 | Price inquiry is read-only | test_submission_audit.py and test_spoken_amounts.py. | PASS |
+| 09 | Synthetic SMS matches one UPI payment and is not reused | test_phase5.py and browser fixture. No real settlement. | PASS (simulation) |
+| 10 | Reversal uses explicit review and compensating entries | test_phase5.py and browser reversal paths. | PASS |
+| 11 | Outstanding-balance reminder is editable before external handoff | Editable text and share URL inspected in Edge. No real delivery exercised. | PASS (local share flow) |
+| 12 | EN/TE/HI core interface changes and persists | Both Edge viewports captured localized core dashboard and copilot. Full copy coverage remains partial. | PASS (core) |
+| 13 | Prepayment posts to separate advance liability | Liability workflow is absent. test_submission_audit.py verifies a read-only unavailable response so advances cannot be mistaken for sales or repayments. | BLOCKED |
+| 14 | Recover draft after offline interruption and avoid duplicate posting | Browser network-loss and IndexedDB fallback tests. Offline shell launch is outside coverage. | PASS |
+| 15 | Isolated container recreation preserves receipts and dashboard | Browser `--restart` test and standard port 3000 health. | PASS |
+| DEVICE | Live Wispr Flow, room noise/accent, audible regional TTS and Android accessibility | Follow docs/DEMO_SCRIPT.md on a signed-in supported device with installed voices. Browser tests insert text and mock synthesis. | NOT_RUN |
+
+Backend result: 58 passed. TypeScript `node_modules/.bin/tsc --noEmit` passed. Docker Desktop initially had no running daemon and the browser stack was unavailable. Starting Docker Desktop restored the isolated and regular stacks. The visual suite captured 32 views. Two intermediate reminder locators failed because the editable field was nested in a label containing its value. The final implementation uses an explicitly associated accessible label.
+
+### Performance observations
+
+A single local, warm measurement through Nginx returned root in 1.96 ms (1.89 ms TTFB) and health in 3.50 ms. This neither measures browser rendering nor predicts Android network performance. The built JS is 749,757 bytes uncompressed and CSS is 43,339 bytes. Vite emits the bundle-size warning. One Docker stats snapshot showed backend 56.27 MiB and frontend 18.37 MiB. No throttled-device, concurrent-load or database profiler run was completed.
+
+Final Edge result: both desktop and Android-sized browser-to-ledger runs passed with `--restart`. The final mobile smoke also passed settings and persistence, synthetic demo reset, receipt reversal, price conversion, anonymous repayment selection and scoped export. A separate Edge bounds sweep passed at 320, 360, 375, 393, 412, 768, 1024, 1280, 1440 and 1920 px for the dashboard and floating voice panel. No physical Android keyboard or TalkBack was involved.
+
+## Targeted feature completion
+
+- `python -m unittest discover -s tests` in backend passed 59 tests. New integration coverage verifies alias conflict, retained receivable and transaction history after rename, and cross-workspace isolation for rename and regional inventory search.
+- TypeScript initially caught an incomplete empty pagination fallback. After adding the nullable cursor, `tsc --noEmit` and `npm run build` passed. Vite retained its bundle-size warning.
+- Both Compose builds started successfully. The visual script captured 32 screenshots across desktop and Android-sized widths in output/audit/feature-completion. An initial end-to-end run passed desktop and timed out on the mobile injected network-loss message. Final regression evidence follows below.
+
+The subsequent Edge restart run passed at 1280×800 and 390×844. The mobile smoke verified the dashboard's recent and low-stock sections, customer rename and alias-based inventory search, plus the existing sale, repayment and recovery paths. The previous injected network-loss timeout did not recur.
+
+After the final CSS change, refreshed all 32 Edge screenshots. Dashboard, Inventory and Customer Profile passed horizontal bounds at 320, 360, 375, 393, 412, 768, 1024, 1280, 1440 and 1920 px. The regular Docker stack was rebuilt and /api/health returned ok on port 3000. The viewport sweep did not emulate a physical Android keyboard.

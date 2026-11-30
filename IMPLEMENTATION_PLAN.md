@@ -22,11 +22,23 @@ P0 is the release gate. Estimates are focused engineering time and exclude devic
 | P7-T01 | P0 | P5-T01, P7-T01A | Done | TESTED | Dashboard, Transactions (All/Cash/UPI/Credit filters & receipt modal), Customers and CustomerDetail connected to tested backend APIs with automatic live refresh after confirmed voice transactions. Verified in Chromium E2E. |
 | P8-T01 | P0 | P5-T01 | Done | TESTED | Browser fault injection verified draft restoration, transcript retention, offline confirmation controls and replay of a committed approval with lost response. |
 | P4-T04 | P0 | P4-T03, P5-T01, P3-T01 | Device check | BLOCKED | Desktop/mobile browser acceptance and keyless Docker persistence passed. Phase 4 acceptance remains open for live Wispr Flow and audible device TTS. See docs/TEST_REPORT.md. |
-| P9-T01 | P0 | P7-T01, P8-T01, P4-T04 | 2–3 h | NOT_STARTED | Use tests/voice_e2e.py and docs/TEST_REPORT.md as Phase 4 evidence. Complete release acceptance, README, accounting/security/dependency/roadmap docs and demo script after the device gate. |
-| P9-T02 | P0 | P9-T01 | 2–3 h | NOT_STARTED | Prepare GitHub submission, ≤3-minute public/unlisted demo and selectable-text pitch PDF ≤30 pages and ≤10 MB. Verify organiser originality and AI rules and ≥300 meaningful original app lines. Cover market with sourced claims, risks and go-to-market. Publication depends on available accounts and authorization. |
+| P4-T05 | P0 | P4-T01, P4-T02 | Done | TESTED | Composed spoken English, Telugu, Hindi and common Romanised numbers before classification. Verified all ten transcripts, ambiguity safeguards and the structured desktop/mobile browser preview. The live device gate remains in P4-T04. |
+| P4-T06 | P0 | P4-T05 | Done | TESTED | Billed-and-paid phrasing produces the expected ₹500/₹200/₹300 preview. Verified matching and unresolved customers in API tests and visible amounts in both browser viewports. |
+| P4-T07 | P0 | P4-T06 | Done | TESTED | Suggest unfamiliar names and add or match the reviewed customer inside a sale draft. Verify separate bill approval, repeat name reuse, and desktop/mobile browser flow. |
+| P4-T08 | P0 | P4-T07 | Done | TESTED | Save unnamed cash/UPI bills with a null customer ID, including generic customer wording. Keep customer approval requirements for credit and repayments. |
+| P5-T02 | P0 | P5-T01 | Done | TESTED | Database-driven business assistant, including recorded UPI, all-time expenses and low stock backed by P5-T05. |
+| P5-T03 | P0 | P5-T02 | Done | TESTED | Approved compensating reversals, audit, history badges and net dashboard treatment. |
+| P5-T04 | P0 | P5-T03 | Done | TESTED | Simulated inbox, timestamp matching, duplicate prevention and ambiguous selection. |
+| P5-T05 | P0 | P5-T04 | Done | TESTED | Per-product settings, regional voice quantities, approved stock movements, sale and reversal inventory updates, and low-stock queries. |
+| P5-T06 | P0 | P5-T05 | Done | TESTED | Scoped outstanding-balance reminder preview and explicit WhatsApp handoff. |
+| P5-T07 | P0 | P5-T06 | Done | TESTED | Recover the latest draft across storage fallback, offline replay and container recreation. |
+| P5-T08 | P0 | P5-T07 | Done | TESTED | Romanised Hindi and Telugu queries, spoken signs after reversals, and localized core controls. Passed integrated browser and backend checks. |
+| P9-T01 | P0 | P7-T01, P8-T01, P4-T04 | 2–3 h | IN_PROGRESS | README, accounting/security/dependency/roadmap docs and demo script are written. Release acceptance still requires the physical device gate in docs/TEST_REPORT.md. |
+| P9-T01A | P0 | P9-T01 | Done locally | TESTED | 55 backend tests, TypeScript, standard keyless Compose, and the isolated Edge desktop and mobile suite passed. Required device and publication gates remain in P9-T01 and P9-T02. Feature development is frozen. |
+| P9-T02 | P0 | P9-T01 | 2–3 h | IN_PROGRESS | Six-page selectable-text pitch draft and timed demo script are available. Record the ≤3-minute demo after the device gate, then publish the video and repository with authorization. Verify organiser originality and AI rules and ≥300 meaningful original app lines. Cover market with sourced claims, risks and go-to-market. Publication depends on available accounts and authorization. |
 | P6-T01 | P1 | P9-T01 | 3–4 h | DEFERRED | Simulated SMS evidence and matching; explicitly label the source, test duplicate refs, exact amount and time, ambiguity and mismatch. Core UPI remains pending until evidence exists. |
-| P7-T02 | P1 | P9-T01 | 4–8 h | DEFERRED | Stock movement and availability, multi-item sales, richer shop vocabulary, advanced queries and reminders. P4-T03 covers one tagged catalog product, regional quantities and common read-only questions. |
-| P2-T02 | P1 | P9-T01 | 2–3 h | DEFERRED | Auditable reversals and confirmed demo reset. Test compensating postings, repeat reversal, over-reversal of receivables and refusal to reset merchant data. |
+| P7-T02 | P1 | P9-T01 | 4–8 h | DEFERRED | Multi-item sales, richer catalogue vocabulary and advanced reporting remain outside the Phase 5 implementation. |
+| P2-T02 | P1 | P9-T01 | 2–3 h | TESTED | Confirmed demo reset rotates the session into a fresh workspace and retains the original journal. Auditable reversals shipped in P5-T03. |
 | P8-T02 | P1 | P9-T01 | 2–3 h | DEFERRED | Expand local recovery to an installable cached shell and managed queue. Test offline launch, expiry/logout and queued replay. |
 | P10-T01 | P2 | Round 2 stable | Re-estimate | DEFERRED | Finale native Android packaging, system overlay, bank SMS access, verified offline multilingual ASR and authenticated cloud sync with conflict handling. Validate device permissions, on-device operation and replay/isolation. |
 
@@ -51,3 +63,9 @@ Prioritise keyboard access, labelled controls, touch targets, visible status tex
 | Platform TTS lacks requested voice | Present the same response visually and avoid claiming spoken output when unavailable. |
 | Wrong amount or customer | Show explicit draft fields, clarify ambiguities and require fresh confirmation after every correction. |
 | SQLite contention, restart or migration failure | Serialize writes, bound busy retries, back up the volume before migrations and make startup readiness depend on schema. |
+
+### Product audit follow-up
+
+P9-PA01 (P0, TESTED locally) covers browser route inspection, core three-language interface and voice acceptance regressions. P9-PA02 (TESTED locally) delivers the feature matrix, recorded evidence and readiness handover. Physical Wispr Flow and regional TTS, video and publication remain open release gates. Native Android, cloud and advances remain outside this bounded implementation unless their accounting/device acceptance can be verified.
+
+P9-PA03 (P1, TESTED locally) adds inventory search, scoped customer name editing and actionable dashboard summaries. Alias filtering, preserved receivables, workspace isolation and desktop/mobile Edge passed. Continue independent financial and live device verification before submission.

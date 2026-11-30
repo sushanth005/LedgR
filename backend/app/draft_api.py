@@ -1,27 +1,30 @@
 import json
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Header, Request, Response
-from pydantic import Field, StrictInt, model_validator
+from pydantic import Field, StrictInt, StringConstraints, model_validator
 from sqlalchemy import insert, select, update
 
 from .accounting import post_confirmed, receipt
 from .common import Input, Problem, digest, identity, normalized, now, scoped, uid
+from .customer_api import insert_customer
 from .database import write
+from .number_normalization import normalize_numbers
 from .parser import APPROVALS, CANCELLATIONS, correction, parse_new, preview, select_product
 from .product_schema import products
-from .schema import customers, drafts, idempotency, transactions
+from .schema import aliases, customers, drafts, idempotency, transactions
 from .voice_queries import answer, classify_query
 from .voice_text import language, speak
 
 router = APIRouter(prefix="/api/v1/drafts", tags=["drafts"])
 DRAFT_LIFETIME = 24 * 3600
 OPERATION = "confirm_draft"
+TranscriptText = Annotated[str, StringConstraints(strip_whitespace=False, min_length=1, max_length=1000, pattern=r"\S")]
 
 
 class Transcript(Input):
-    transcript: str = Field(min_length=1, max_length=1000)
+    transcript: TranscriptText
     locale: Literal["en", "en-IN", "hi", "hi-IN", "te", "te-IN"] | None = None
     query_customer_id: UUID | None = None
     query_product_id: UUID | None = None
@@ -32,15 +35,17 @@ class Revision(Input):
 
 
 class Turn(Revision):
-    transcript: str | None = Field(None, min_length=1, max_length=1000)
+    transcript: TranscriptText | None = None
     customer_id: UUID | None = None
     product_id: UUID | None = None
+    new_customer_name: str | None = Field(None, min_length=1, max_length=100)
     replace: bool = False
 
     @model_validator(mode="after")
     def one_input(self):
-        if sum(value is not None for value in (self.transcript, self.customer_id, self.product_id)) != 1:
-            raise ValueError("Send exactly one transcript, customer selection or product selection.")
+        if sum(value is not None for value in
+               (self.transcript, self.customer_id, self.product_id, self.new_customer_name)) != 1:
+            raise ValueError("Send exactly one transcript, customer selection, product selection or new customer name.")
         if self.replace and self.transcript is None:
             raise ValueError("A complete restatement requires a transcript.")
         return self
@@ -104,12 +109,34 @@ def save_draft(connection, record, **changes):
     return {**record, **changes}
 
 
+def attach_named_customer(connection, business_id, interpretation, display_name):
+    if interpretation["intent"] != "sale" or interpretation["customer_id"]:
+        raise Problem(422, "customer_creation_unavailable", "Add a new customer to an unresolved sale draft.")
+    name = normalized(display_name)
+    if not name:
+        raise Problem(422, "invalid_name", "Enter a name containing letters or numbers.")
+    alias_ids = select(aliases.c.customer_id).where(
+        aliases.c.business_id == business_id, aliases.c.normalized_name == name,
+    )
+    matches = [dict(row) for row in connection.execute(
+        select(customers.c.id, customers.c.display_name).where(
+            customers.c.business_id == business_id,
+            (customers.c.normalized_name == name) | customers.c.id.in_(alias_ids),
+        ).order_by(customers.c.id)
+    ).mappings()]
+    if len(matches) > 1:
+        return {**interpretation, "customer_needed": True, "candidates": matches}
+    customer_id = matches[0]["id"] if matches else insert_customer(connection, business_id, display_name)
+    return {**interpretation, "customer_id": customer_id, "candidates": []}
+
+
 @router.post("", status_code=201)
 def create(data: Transcript, request: Request, response: Response):
     engine = request.app.state.engine
     lang = language(data.transcript, data.locale)
-    if query := classify_query(data.transcript):
-        if ((data.query_customer_id and query[0] not in {"outstanding_credit", "customer_history"})
+    prepared = normalize_numbers(data.transcript)
+    if query := classify_query(prepared.text):
+        if ((data.query_customer_id and query[0] not in {"outstanding_credit", "customer_history", "payment_reminder"})
                 or (data.query_product_id and query[0] != "product_price")):
             raise Problem(422, "invalid_query_selection", "Select a record for the matching business query.")
         with engine.connect() as connection:
@@ -122,10 +149,11 @@ def create(data: Transcript, request: Request, response: Response):
         raise Problem(422, "invalid_query_selection", "Select a record for the matching business query.")
     with write(engine) as connection:
         business = identity(connection, request)
-        payload = parse_new(connection, business["id"], data.transcript)
+        payload = parse_new(connection, business["id"], prepared)
         if payload.get("kind") == "inquiry":
             response.status_code = 200
-            return {**payload, "speech": speak(lang, "unavailable")}
+            return {**payload, "speech": speak(lang, "advance_unavailable" if
+                                              payload["intent"] == "advance_unavailable" else "unavailable")}
         payload["language"] = lang
         values = preview(connection, business["id"], payload)
         created = now()
@@ -156,6 +184,8 @@ def turn(draft_id: UUID, data: Turn, request: Request):
         if data.customer_id:
             customer = scoped(connection, customers, business_id, str(data.customer_id))
             interpretation.update(customer_id=customer["id"], candidates=[])
+        elif data.new_customer_name is not None:
+            interpretation = attach_named_customer(connection, business_id, interpretation, data.new_customer_name)
         elif data.product_id:
             if interpretation["intent"] != "sale":
                 raise Problem(422, "invalid_product", "Products can only be attached to sales.")
@@ -164,21 +194,22 @@ def turn(draft_id: UUID, data: Turn, request: Request):
                 field: product[field] for field in ("id", "display_name", "unit", "unit_price_paise")
             }])
         else:
-            words = normalized(data.transcript)
+            prepared = normalize_numbers(data.transcript)
+            words = normalized(prepared.original)
             if words in CANCELLATIONS and not data.replace:
                 return cancel_record(connection, record)
-            if query := classify_query(data.transcript):
+            if query := classify_query(prepared.text, correction=True):
                 if data.replace:
                     raise Problem(422, "restate_transaction", "Restate the complete transaction.")
                 return {**answer(connection, business, data.transcript, query, language(data.transcript)),
                         "draft": draft_view(record, record["payload"]["preview"])}
             if data.replace:
-                replacement = parse_new(connection, business_id, data.transcript)
+                replacement = parse_new(connection, business_id, prepared)
                 if replacement.get("intent") != interpretation["intent"]:
                     raise Problem(422, "restate_transaction", "Restate a transaction of the same type.")
                 interpretation = {**replacement, "language": interpretation.get("language", "en")}
             else:
-                interpretation = correction(connection, business_id, interpretation, data.transcript)
+                interpretation = correction(connection, business_id, interpretation, prepared)
         values = preview(connection, business_id, interpretation)
         record = save_draft(connection, record, revision=record["revision"] + 1, status=status_for(values),
                             payload={"interpretation": interpretation, "preview": values})
@@ -221,11 +252,14 @@ def confirm(draft_id: UUID, data: Confirmation, request: Request, response: Resp
             response.status_code = 200
             record = scoped(connection, drafts, business_id, str(draft_id))
             transaction = scoped(connection, transactions, business_id, prior["transaction_id"])
-            return confirmation_view(record, receipt(connection, transaction))
+            return confirmation_view(record, receipt(connection, transaction, include_reversal=False))
 
         record = scoped(connection, drafts, business_id, str(draft_id))
         active(record, data.revision)
-        if data.approval.source == "transcript" and normalized(data.approval.text) not in APPROVALS:
+        if data.approval.source == "transcript" and (
+                normalized(data.approval.text) not in APPROVALS
+                or any(mark in data.approval.text for mark in "?？؟")
+        ):
             raise Problem(422, "approval_required", "Use an explicit affirmative confirmation.")
         if record["status"] != "awaiting_confirmation":
             raise Problem(409, "draft_not_ready", "Resolve the draft's clarifications before approval.")

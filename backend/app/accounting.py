@@ -3,7 +3,9 @@ from dataclasses import dataclass
 from sqlalchemy import case, func, insert, select
 
 from .common import Problem, now, scoped, timestamp, uid
+from .inventory import capture_sale
 from .product_schema import products, transaction_products
+from .reversal_schema import reversals
 from .schema import MAX_PAISE, audit, customers, ledger, payments, transactions
 
 RECEIVABLE = "CUSTOMER_RECEIVABLE"
@@ -53,7 +55,7 @@ def balance(connection, business_id, customer_id):
     ))
 
 
-def post_confirmed(connection, business_id, actor_id, draft_id, payload):
+def post_confirmed(connection, business_id, actor_id, draft_id, payload, *, audit_event="draft_confirmed"):
     """Append a journal using the caller's approval transaction and write lock."""
     intent, customer_id = payload["intent"], payload.get("customer_id")
     total, cash, upi, credit = (payload[f"{field}_paise"] for field in ("total", "cash", "upi", "credit"))
@@ -78,6 +80,7 @@ def post_confirmed(connection, business_id, actor_id, draft_id, payload):
             transaction_id=transaction_id, business_id=business_id, product_id=product["id"],
             display_name=product["display_name"], unit=product["unit"], quantity=product["quantity"],
         ))
+        capture_sale(connection, business_id, transaction_id, product)
     direction = "out" if intent == "expense" else "in"
     for method, amount in (("cash", cash), ("upi", upi)):
         if amount:
@@ -94,12 +97,12 @@ def post_confirmed(connection, business_id, actor_id, draft_id, payload):
     ])
     connection.execute(insert(audit).values(
         id=uid(), business_id=business_id, transaction_id=transaction_id,
-        actor_user_id=actor_id, event_type="draft_confirmed", created_at=created,
+        actor_user_id=actor_id, event_type=audit_event, created_at=created,
     ))
     return receipt(connection, record)
 
 
-def receipt(connection, record):
+def receipt(connection, record, *, include_reversal=True):
     rows = connection.execute(select(
         payments.c.method, payments.c.amount_paise, payments.c.direction, payments.c.verification_status,
     ).where(payments.c.business_id == record["business_id"],
@@ -116,4 +119,9 @@ def receipt(connection, record):
             transaction_products.c.transaction_id == record["id"])).mappings().one_or_none()
     if product:
         result["product"] = dict(product)
+    reversed_at = connection.scalar(select(reversals.c.created_at).where(
+        reversals.c.business_id == record["business_id"], reversals.c.transaction_id == record["id"],
+    )) if include_reversal else None
+    if reversed_at is not None:
+        result["reversed_at"] = timestamp(reversed_at)
     return result

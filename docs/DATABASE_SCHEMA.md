@@ -1,6 +1,6 @@
 # Database schema
 
-Alembic revisions 0001 and 0002 are implemented. Identifiers are UUID text. SQLite stores UTC epoch seconds and integer INR paise. Every business-owned table carries business_id. Composite keys and foreign keys constrain tenant references. SQLite foreign keys are enabled per connection and the file uses WAL.
+Alembic revisions 0001–0005 are implemented. Identifiers are UUID text. SQLite stores UTC epoch seconds and integer INR paise. Every business-owned table carries business_id. Composite keys and foreign keys constrain tenant references. SQLite foreign keys are enabled per connection and the file uses WAL.
 
 | Table | Columns and relationships |
 |---|---|
@@ -19,8 +19,12 @@ Alembic revisions 0001 and 0002 are implemented. Identifiers are UUID text. SQLi
 | products | Revision 0002. id PK, business_id FK, display_name, unit in g/ml/count, optional unit_price_paise, created_at. |
 | product_names | Revision 0002. Composite PK business_id/product_id/normalized_name, display_name and scoped product FK. Stores canonical name and confirmed catalog aliases. An alias can match more than one product. |
 | transaction_products | Revision 0002. One optional product annotation per transaction. Scoped product and transaction FKs, snapshot display_name, unit and nullable positive quantity. Update and delete are blocked. |
+| reversals | Revision 0003. Original transaction PK and workspace-scoped approval key, with the posting timestamp. Opposite entries are appended to the same transaction with line numbers offset by 100. Reversal rows are immutable. |
+| simulated_sms_evidence | Revision 0004. Workspace-scoped reference, INR paise, timestamp and optional unique payment association. Messages are parsed without retaining the raw text. |
+| inventory_items | Revision 0005. Opt-in product tracking with low-stock threshold in base units and nullable purchase price in paise per base unit. |
+| stock_movements | Revision 0005. Immutable signed base-unit changes. Adjustment keys are unique per workspace. Sales and reversals link to the original transaction with distinct reasons. |
 
-Schema checks enforce positive bounded amounts, currency, enum values and required fields. The accounting service enforces balance across rows and checks that computed receivables cover repayments immediately before posting. Individual inputs are capped at 1,000,000,000,000 paise. Posted rows are append-only, enforced by SQLite update/delete triggers. Inventory movements, evidence, reversal and sync models remain future migrations.
+Schema checks enforce positive bounded amounts, currency, enum values and required fields. The accounting service enforces balance across rows and checks that computed receivables cover repayments immediately before posting. Individual inputs are capped at 1,000,000,000,000 paise. Posted rows are append-only, enforced by SQLite update/delete triggers. Cloud sync models remain deferred.
 
 ## Postings and reporting
 

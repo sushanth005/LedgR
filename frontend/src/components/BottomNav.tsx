@@ -1,3 +1,4 @@
+import { useInterfaceLanguage } from "@/lib/interfaceLanguage";
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { LayoutDashboard, Receipt, Mic, Users, Menu, LogOut, X } from "lucide-react";
@@ -16,6 +17,7 @@ const navItems = [
 ] as const;
 
 export default function BottomNav({ onVoiceOpen }: BottomNavProps) {
+  const { label } = useInterfaceLanguage();
   const location = useLocation();
   const navigate = useNavigate();
   const { session, logout } = useAuth();
@@ -48,6 +50,14 @@ export default function BottomNav({ onVoiceOpen }: BottomNavProps) {
                 <X className="w-5 h-5" />
               </button>
             </div>
+            <button type="button" className="min-h-11 w-full rounded-lg border"
+              onClick={() => { setMoreOpen(false); navigate("/reconciliation"); }}>
+              {label("Simulated SMS")}
+            </button>
+            <button type="button" className="min-h-11 w-full rounded-lg border"
+              onClick={() => { setMoreOpen(false); navigate("/inventory"); }}>{label("Inventory")}</button>
+            <button type="button" className="min-h-11 w-full rounded-lg border"
+              onClick={() => { setMoreOpen(false); navigate("/settings"); }}>{label("Settings")}</button>
             <button
               type="button"
               onClick={() => {
@@ -57,7 +67,7 @@ export default function BottomNav({ onVoiceOpen }: BottomNavProps) {
               className="w-full min-h-[48px] rounded-xl bg-navy-900 text-white text-sm font-semibold flex items-center justify-center gap-2 hover:bg-navy-800"
             >
               <LogOut className="w-4 h-4" />
-              Logout
+              {label("Logout")}
             </button>
           </div>
         </div>
@@ -85,7 +95,7 @@ export default function BottomNav({ onVoiceOpen }: BottomNavProps) {
                     <Mic size={24} />
                   </span>
                   <span className="text-[10px] mt-0.5 font-medium text-[#10b981]">
-                    Voice
+                    {label("Voice")}
                   </span>
                 </button>
               );
@@ -93,7 +103,7 @@ export default function BottomNav({ onVoiceOpen }: BottomNavProps) {
 
             return (
               <button
-                key={item.label}
+                key={label(item.label)}
                 type="button"
                 onClick={() => {
                   if (isMore) {
@@ -106,11 +116,11 @@ export default function BottomNav({ onVoiceOpen }: BottomNavProps) {
                 className={`flex flex-col items-center justify-center min-w-[48px] min-h-[48px] py-1.5 ${
                   isActive || (isMore && moreOpen) ? "text-[#10b981]" : "text-[#243b53]/50"
                 }`}
-                aria-label={item.label}
+                aria-label={label(item.label)}
               >
                 <Icon size={22} />
                 <span className="text-[10px] mt-0.5 font-medium">
-                  {item.label}
+                  {label(item.label)}
                 </span>
               </button>
             );

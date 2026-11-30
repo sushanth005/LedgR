@@ -77,6 +77,10 @@ export interface SampleTranscript {
 }
 
 export const SAMPLE_TRANSCRIPTS: SampleTranscript[] = [
+  { label: "Payment reminder", lang: "en-IN", text: "Payment reminder for Ramesh" },
+  { label: "Recorded UPI", lang: "en-IN", text: "UPI payments" },
+  { label: "Total expenses", lang: "en-IN", text: "Total expenses" },
+  { label: "Compare sales", lang: "en-IN", text: "Compare this week and last week" },
   {
     label: "Split Sale (Telugu + EN)",
     lang: "te-IN",

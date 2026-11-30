@@ -1,3 +1,4 @@
+import { useInterfaceLanguage } from "@/lib/interfaceLanguage";
 import React, { useState, useCallback } from "react";
 import { Mic, ChevronDown, Package, X, AlertTriangle } from "lucide-react";
 import { api } from "@/api";
@@ -12,6 +13,7 @@ import {
 } from "@/lib/utils";
 import type { Receipt as ReceiptType } from "@/types";
 import { ErrorState } from "@/components/ErrorState";
+import { ReversalCard } from "@/components/voice/ReversalCard";
 import { EmptyState } from "@/components/EmptyState";
 
 type MethodFilter = "all" | "cash" | "upi" | "credit";
@@ -53,6 +55,7 @@ function TransactionCard({ tx, onClick }: { tx: ReceiptType; onClick: () => void
           <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${kindColor(tx.kind)}`}>
             {kindLabel(tx.kind)}
           </span>
+          {tx.reversed_at && <span className="text-xs font-semibold text-amber-800">Reversed</span>}
           {tx.product && (
             <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
               <Package className="w-3 h-3 text-emerald-600" />
@@ -84,7 +87,7 @@ function TransactionCard({ tx, onClick }: { tx: ReceiptType; onClick: () => void
 
       <div className="mt-2 flex items-center justify-between text-xs text-slate-400">
         {tx.customer_id ? (
-          <span className="truncate max-w-[50%]">Customer ID: {tx.customer_id.slice(0, 8)}…</span>
+          <span className="truncate max-w-[50%]">{tx.customer_name ?? "Customer"}</span>
         ) : (
           <span>Walk-in</span>
         )}
@@ -95,6 +98,7 @@ function TransactionCard({ tx, onClick }: { tx: ReceiptType; onClick: () => void
 }
 
 export function TransactionsPage() {
+  const { label } = useInterfaceLanguage();
   const { refreshVersion, openVoice } = useWorkspace();
   const [filter, setFilter] = useState<MethodFilter>("all");
   const [allItems, setAllItems] = useState<ReceiptType[]>([]);
@@ -102,11 +106,18 @@ export function TransactionsPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [selectedTx, setSelectedTx] = useState<ReceiptType | null>(null);
 
-  const fetchParams = filter === "all" ? {} : { method: filter };
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const invalidDates = Boolean(from && to && from > to);
+  const fetchParams = {
+    method: filter === "all" ? undefined : filter,
+    from: invalidDates ? undefined : from,
+    to: invalidDates ? undefined : to,
+  };
 
   const { data, loading, error, refetch } = useApi(
     () => api.getTransactions(fetchParams),
-    [filter, refreshVersion],
+    [filter, from, to, refreshVersion],
   );
 
   React.useEffect(() => {
@@ -143,7 +154,7 @@ export function TransactionsPage() {
   return (
     <div className="min-h-screen bg-slate-50 pb-24">
       <header className="bg-gradient-to-r from-[#102a43] to-[#243b53] rounded-2xl px-5 pb-5 pt-6">
-        <h1 className="text-xl font-bold text-white">Transaction History</h1>
+        <h1 className="text-xl font-bold text-white">{label("Transaction History")}</h1>
       </header>
 
       <div className="mx-auto max-w-3xl px-2 space-y-4 pt-3">
@@ -162,6 +173,12 @@ export function TransactionsPage() {
               {label}
             </button>
           ))}
+        </div>
+
+        <div className="flex flex-wrap gap-3 text-sm">
+          <label>{label("From")} <input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
+          <label>{label("To")} <input type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label>
+          {invalidDates && <p role="alert">Choose a start date on or before the end date.</p>}
         </div>
 
         {loading && (
@@ -222,22 +239,24 @@ export function TransactionsPage() {
           onClick={() => setSelectedTx(null)}
         >
           <div
-            className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl space-y-4"
+            className="max-h-[85dvh] overflow-y-auto w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
               <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${kindColor(selectedTx.kind)}`}>
                 {kindLabel(selectedTx.kind)} Receipt
               </span>
+              {selectedTx.reversed_at && <span className="text-xs font-semibold text-amber-800">Reversed · {formatDateTime(selectedTx.reversed_at)}</span>}
               <button
                 type="button"
                 onClick={() => setSelectedTx(null)}
                 className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100"
-                aria-label="Close receipt"
+                aria-label={label("Close receipt")}
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
+            {selectedTx.customer_name && <p className="text-sm">{selectedTx.customer_name}</p>}
             <p className="text-3xl font-bold text-[#102a43]">{formatPaiseShort(selectedTx.total_paise)}</p>
             {selectedTx.product && (
               <p className="text-sm font-medium text-slate-700">
@@ -252,7 +271,7 @@ export function TransactionsPage() {
                     {p.verification_status === "pending_verification" && (
                       <span className="inline-flex items-center gap-1 text-xs text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full">
                         <AlertTriangle className="w-3 h-3" />
-                        Pending verification
+                        {label("Pending verification")}
                       </span>
                     )}
                   </span>
@@ -270,6 +289,10 @@ export function TransactionsPage() {
               <p>Occurred: {formatDateTime(selectedTx.occurred_at)}</p>
               <p className="font-mono break-all">ID: {selectedTx.transaction_id}</p>
             </div>
+            {!selectedTx.reversed_at && (
+              <ReversalCard key={selectedTx.transaction_id} transactions={[selectedTx]}
+                onReversed={(updated) => setSelectedTx({ ...selectedTx, ...updated })} />
+            )}
           </div>
         </div>
       )}

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Outlet } from "react-router-dom";
 import { WorkspaceProvider, useWorkspace } from "@/contexts/WorkspaceContext";
+import { useAuth } from "@/contexts/AuthContext";
 import Sidebar from "./Sidebar";
 import BottomNav from "./BottomNav";
 import VoiceCopilot, { VoiceFab } from "./VoiceCopilot";
@@ -15,7 +16,7 @@ function AppShell() {
       <Sidebar />
 
       {/* Main Content */}
-      <main className="lg:ml-64 min-h-screen">
+      <main className="lg:ml-64 min-h-screen pb-24 lg:pb-0">
         <div className="max-w-4xl mx-auto px-4 py-6 sm:px-6 lg:px-8">
           <Outlet />
         </div>
@@ -36,8 +37,9 @@ function AppShell() {
 }
 
 export function AppLayout() {
+  const { session } = useAuth();
   return (
-    <WorkspaceProvider>
+    <WorkspaceProvider key={session?.business_id}>
       <AppShell />
     </WorkspaceProvider>
   );

@@ -1,3 +1,4 @@
+import { useInterfaceLanguage } from "@/lib/interfaceLanguage";
 import { useLocation, useNavigate } from "react-router-dom";
 import { LayoutDashboard, Receipt, Users, LogOut } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
@@ -5,10 +6,14 @@ import { useAuth } from "@/contexts/AuthContext";
 const links = [
   { label: "Dashboard", icon: LayoutDashboard, path: "/dashboard" },
   { label: "Transactions", icon: Receipt, path: "/transactions" },
+  { label: "Simulated SMS", icon: Receipt, path: "/reconciliation" },
+  { label: "Settings", icon: Receipt, path: "/settings" },
+  { label: "Inventory", icon: Receipt, path: "/inventory" },
   { label: "Customers", icon: Users, path: "/customers" },
 ] as const;
 
 export default function Sidebar() {
+  const { label } = useInterfaceLanguage();
   const location = useLocation();
   const navigate = useNavigate();
   const { session, logout } = useAuth();
@@ -42,7 +47,7 @@ export default function Sidebar() {
               }`}
             >
               <Icon size={20} />
-              {link.label}
+              {label(link.label)}
             </button>
           );
         })}
@@ -68,7 +73,7 @@ export default function Sidebar() {
           className="w-full flex items-center gap-2 min-h-[48px] px-3 rounded-xl text-sm text-[#bcccdc] hover:bg-[#243b53] hover:text-white transition-colors"
         >
           <LogOut size={18} />
-          Logout
+          {label("Logout")}
         </button>
       </div>
     </aside>

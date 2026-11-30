@@ -159,7 +159,8 @@ class VoiceTest(TestCase):
         self.assertEqual(ranking["data"]["products"][0]["sales_paise"], 8000)
         self.assertEqual(ranking["data"]["products"][0]["quantity"], 1000)
         stock = self.post("/drafts", {"transcript": "Which products are low in stock?"}, 200)
-        self.assertEqual(stock["intent"], "stock_unavailable")
+        self.assertEqual(stock["intent"], "low_stock")
+        self.assertEqual(stock["data"]["inventory"], [])
 
     def test_malformed_amount_and_multiple_intents_require_clarification(self):
         for transcript in ("sale ₹100 cash ₹0.5.5", "sale ₹100, expense ₹100 cash", "sale $100 cash"):

@@ -5,12 +5,14 @@ import {
   GripHorizontal, RotateCcw, Sparkles, Keyboard, RefreshCw, AlertTriangle, CheckCircle2,
 } from "lucide-react";
 import { api, ApiClientError } from "@/api";
+import { useInterfaceLanguage } from "@/lib/interfaceLanguage";
 import { useAuth } from "@/contexts/AuthContext";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import {
   idempotencyKey, formatPaiseShort, formatQuantity, kindLabel, isExplicitApprovalPhrase,
 } from "@/lib/utils";
 import { getWisprGuide, SAMPLE_TRANSCRIPTS } from "@/lib/wisprFlow";
+import { voiceLabels } from "@/lib/voiceLabels";
 import { speakUtterance, stopSpeaking } from "@/lib/tts";
 import {
   loadVoiceState, saveVoiceState, loadWidgetPosition, saveWidgetPosition,
@@ -196,6 +198,8 @@ export default function VoiceCopilot({ open, onClose, onDraftPresenceChange }: V
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmation | null>(null);
   const [replaceMode, setReplaceMode] = useState(false);
   const [localePref, setLocalePref] = useState<"auto" | "en-IN" | "hi-IN" | "te-IN">("auto");
+  const { locale: interfaceLocale } = useInterfaceLanguage();
+  const labels = voiceLabels[`${interfaceLocale}-IN`];
   const [isOnline, setIsOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
   const [ttsEnabled, setTtsEnabled] = useState(() => loadTtsEnabled());
   const [ttsNotice, setTtsNotice] = useState<string | null>(null);
@@ -424,8 +428,9 @@ export default function VoiceCopilot({ open, onClose, onDraftPresenceChange }: V
       setErrorMsg(null);
       setErrorCode(null);
 
+      let persisted = false;
       try {
-        await saveVoiceState({ ...persistedState, pendingConfirmation: payload, updatedAt: Date.now() });
+        persisted = await saveVoiceState({ ...persistedState, pendingConfirmation: payload, updatedAt: Date.now() });
         if (!isOnline) {
           setUiState("offline");
           return;
@@ -465,7 +470,9 @@ export default function VoiceCopilot({ open, onClose, onDraftPresenceChange }: V
           setUiState("error");
         } else {
           // Network/lost response — retain pendingConfirm with the SAME idempotencyKey for safe retry
-          setErrorMsg("Network error while saving. Tap Retry Save to safely replay the exact request.");
+          setErrorMsg(persisted
+            ? "Network error while saving. Retry confirmation to safely replay the exact request."
+            : "Network error while saving. Browser storage is unavailable. Keep this tab open to retry confirmation.");
           setErrorCode("network_error");
           setUiState("error");
         }
@@ -479,8 +486,8 @@ export default function VoiceCopilot({ open, onClose, onDraftPresenceChange }: V
   // Submit transcript (creates draft, runs turn, runs inquiry, or routes explicit transcript approval)
   const handleTranscriptSubmit = useCallback(
     async (rawText: string) => {
-      const text = rawText.trim();
-      if (!text || !hydrated || restoreDraftId || pendingConfirm || confirmInFlight.current) return;
+      const text = rawText;
+      if (!text.trim() || !hydrated || restoreDraftId || pendingConfirm || confirmInFlight.current) return;
 
       if (autoCollapseTimer.current) {
         clearTimeout(autoCollapseTimer.current);
@@ -494,6 +501,7 @@ export default function VoiceCopilot({ open, onClose, onDraftPresenceChange }: V
       }
 
       setUiState("transcript_received");
+      setInquiry(null);
       appendFeed("user", text);
       setErrorMsg(null);
       setErrorCode(null);
@@ -582,7 +590,7 @@ export default function VoiceCopilot({ open, onClose, onDraftPresenceChange }: V
   );
 
   const handleSelectEntity = useCallback(
-    async (selection: { customer_id?: string; product_id?: string }) => {
+    async (selection: { customer_id?: string; product_id?: string; new_customer_name?: string }) => {
       if (!draft || !isOnline) return;
       setUiState("processing");
       setErrorMsg(null);
@@ -591,6 +599,7 @@ export default function VoiceCopilot({ open, onClose, onDraftPresenceChange }: V
         const updated = await api.turnDraft(draft.id, draft.revision, selection);
         if (updated.kind === "draft") {
           setDraft(updated);
+          if (selection.new_customer_name && updated.customer_id) triggerRefresh();
           setUiState(stateForDraft(updated));
           if (updated.speech) {
             appendFeed("assistant", updated.speech.text, updated.speech.locale);
@@ -607,7 +616,7 @@ export default function VoiceCopilot({ open, onClose, onDraftPresenceChange }: V
         setUiState("error");
       }
     },
-    [draft, isOnline, appendFeed, deliverSpeech],
+    [draft, isOnline, appendFeed, deliverSpeech, triggerRefresh],
   );
 
   const handleCancelDraft = useCallback(async () => {
@@ -673,6 +682,7 @@ export default function VoiceCopilot({ open, onClose, onDraftPresenceChange }: V
     if (!inquiry || !isOnline || pendingConfirm || restoreDraftId) return;
     const product = inquiry.intent === "product_price";
     const question = product ? "What is the product price?"
+      : inquiry.intent === "payment_reminder" ? "Payment reminder"
       : inquiry.intent === "customer_history" ? "Show customer transaction history"
       : "How much does the customer owe?";
     setUiState("processing");
@@ -1049,10 +1059,12 @@ export default function VoiceCopilot({ open, onClose, onDraftPresenceChange }: V
         {/* Active Draft Preview & Confirmation */}
         {activeDraft && !isBusy && (
           <DraftPreviewCard
+            labels={labels}
             draft={activeDraft}
             loading={isBusy}
             offline={!isOnline || draftLocked}
             onSelectCustomer={(id) => handleSelectEntity({ customer_id: id })}
+            onAddCustomer={(name) => handleSelectEntity({ new_customer_name: name })}
             onSelectProduct={(id) => handleSelectEntity({ product_id: id })}
             onQuickTurn={(text) => handleTranscriptSubmit(text)}
             onEnableReplace={() => {
@@ -1124,7 +1136,7 @@ export default function VoiceCopilot({ open, onClose, onDraftPresenceChange }: V
             className="min-h-[36px] px-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-1.5 hover:bg-emerald-100"
           >
             <Mic className="w-3.5 h-3.5" />
-            Focus & Dictate
+            {labels.dictate}
           </button>
 
           <div className="flex items-center gap-2">
@@ -1136,7 +1148,7 @@ export default function VoiceCopilot({ open, onClose, onDraftPresenceChange }: V
                   onChange={(e) => setReplaceMode(e.target.checked)}
                   className="rounded border-navy-300 text-emerald-600 focus:ring-emerald-500"
                 />
-                Restate full draft
+                {labels.restate}
               </label>
             )}
 
@@ -1163,6 +1175,7 @@ export default function VoiceCopilot({ open, onClose, onDraftPresenceChange }: V
           className="flex gap-2 items-end"
         >
           <textarea
+            data-voice-transcript
             ref={inputRef}
             rows={2}
             value={transcript}
@@ -1194,7 +1207,7 @@ export default function VoiceCopilot({ open, onClose, onDraftPresenceChange }: V
             type="submit"
             disabled={isBusy || draftLocked || !transcript.trim() || !isOnline}
             className="min-h-[52px] min-w-[52px] rounded-xl bg-emerald-600 text-white flex items-center justify-center hover:bg-emerald-700 active:scale-95 transition disabled:opacity-45"
-            aria-label="Send transcript"
+            aria-label={labels.send}
           >
             {isBusy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
           </button>

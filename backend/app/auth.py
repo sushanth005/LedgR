@@ -1,18 +1,22 @@
 from hashlib import scrypt
 from hmac import compare_digest
 from secrets import token_bytes, token_urlsafe
+from threading import BoundedSemaphore
 
 from fastapi import APIRouter, Request, Response
-from pydantic import Field
+from pydantic import Field, StrictBool
+from typing import Literal
 from sqlalchemy import delete, insert, select
 
 from .catalog import seed_demo_products
+from .demo_data import seed_sample_activity
 from .common import COOKIE, Input, Problem, digest, identity, normalized, now, uid
 from .database import write
 from .schema import aliases, businesses, customers, members, sessions, users
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 SESSION_SECONDS = 7 * 86400
+HASH_SLOTS = BoundedSemaphore(1)
 
 
 class Login(Input):
@@ -28,7 +32,12 @@ class Registration(Login):
 
 
 def password_hash(password, salt):
-    return scrypt(password.encode(), salt=salt, n=2**17, r=8, p=1, maxmem=160*1024*1024).hex()
+    if not HASH_SLOTS.acquire(blocking=False):
+        raise Problem(503, "authentication_busy", "Authentication is busy. Try again shortly.")
+    try:
+        return scrypt(password.encode(), salt=salt, n=2**17, r=8, p=1, maxmem=160*1024*1024).hex()
+    finally:
+        HASH_SLOTS.release()
 
 
 def session_view(business, user_id):
@@ -49,7 +58,7 @@ def open_session(connection, request, response, business, user_id):
     ))
     response.set_cookie(
         COOKIE, token, max_age=SESSION_SECONDS, httponly=True,
-        samesite="lax", secure=request.url.scheme == "https", path="/api",
+        samesite="lax", secure=bool(request.app.state.public_origin) or request.url.scheme == "https", path="/api",
     )
     return session_view(business, user_id)
 
@@ -98,23 +107,47 @@ def login(data: Login, request: Request, response: Response):
         return open_session(connection, request, response, business, record["id"])
 
 
+class DemoOptions(Input):
+    sample_data: StrictBool = False
+
+
+class DemoReset(DemoOptions):
+    approval: Literal["reset_demo"]
+
+
+def open_demo(connection, request, response, sample_data):
+    business = create_business(connection, "LedgR Demo Shop", "kirana", "en", True)
+    seed = [
+        dict(id=uid(), business_id=business["id"], display_name=name, normalized_name=normalized(name),
+             created_at=now())
+        for name in ("Ramesh", "Suresh", "Anita")
+    ]
+    connection.execute(insert(customers), seed)
+    connection.execute(insert(aliases), [
+        dict(id=uid(), business_id=business["id"], customer_id=seed[index]["id"],
+             display_name=name, normalized_name=normalized(name), created_at=now())
+        for index, names in enumerate((("రమేష్ అన్న", "రమేష్", "रमेश", "Ramesh anna"),
+                                       ("సురేష్", "सुरेश"), ("అనిత", "अनीता")))
+        for name in names
+    ])
+    seed_demo_products(connection, business["id"])
+    if sample_data:
+        seed_sample_activity(connection, business["id"])
+    return open_session(connection, request, response, business, None)
+
+
 @router.post("/demo", status_code=201)
-def demo(request: Request, response: Response, data: Input | None = None):
+def demo(request: Request, response: Response, data: DemoOptions | None = None):
     with write(request.app.state.engine) as connection:
-        business = create_business(connection, "LedgR Demo Shop", "kirana", "te", True)
-        seed = [
-            dict(id=uid(), business_id=business["id"], display_name=name, normalized_name=normalized(name),
-                 created_at=now())
-            for name in ("Ramesh", "Suresh", "Anita")
-        ]
-        connection.execute(insert(customers), seed)
-        connection.execute(insert(aliases), [
-            dict(id=uid(), business_id=business["id"], customer_id=seed[0]["id"],
-                 display_name=name, normalized_name=normalized(name), created_at=now())
-            for name in ("రమేష్ అన్న", "రమేష్", "रमेश", "Ramesh anna")
-        ])
-        seed_demo_products(connection, business["id"])
-        return open_session(connection, request, response, business, None)
+        return open_demo(connection, request, response, data.sample_data if data else False)
+
+
+@router.post("/demo/reset", status_code=201)
+def reset_demo(data: DemoReset, request: Request, response: Response):
+    with write(request.app.state.engine) as connection:
+        if not identity(connection, request)["is_demo"]:
+            raise Problem(403, "demo_required", "Reset is only available in demo workspaces.")
+        return open_demo(connection, request, response, data.sample_data)
 
 
 @router.get("/session")
@@ -131,4 +164,4 @@ def logout(request: Request, response: Response):
         if token:
             connection.execute(delete(sessions).where(sessions.c.token_digest == digest(token)))
     response.delete_cookie(COOKIE, path="/api", httponly=True, samesite="lax",
-                           secure=request.url.scheme == "https")
+                           secure=bool(request.app.state.public_origin) or request.url.scheme == "https")

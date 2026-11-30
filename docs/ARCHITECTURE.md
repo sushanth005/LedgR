@@ -28,3 +28,9 @@ Welcome launches a demo workspace or registration/login. Home shows daily revenu
 ## Trust and accounting
 
 The backend resolves workspace from an opaque session. Use random token digests, salted scrypt password hashes from Python's standard library, an HttpOnly SameSite cookie, Secure on TLS, same-origin checks on mutations, bounded input and no broad CORS. Scrypt keeps password hashing independent of an additional package. Demo sessions use isolated synthetic workspaces. The parser emits proposed intents only. The posting service revalidates all amounts and ownership before committing. Pending UPI is recorded as such and never implies settlement. Reports derive from postings in the business timezone. Optional external AI would propose text interpretations behind the same validation boundary.
+
+Phase 5 reversals append opposite ledger lines and an audit event under the original transaction ID. Report periods use the reversal posting time for those lines. Tracked product sales and reversals update stock in the same database transaction as the ledger. Simulated SMS evidence lives in a separate matching table and never changes bank verification. Payment reminder previews read the current credit balance and hand off to WhatsApp only after merchant review.
+
+## Review scope and locale
+
+The frontend dictionary in interfaceLanguage.tsx reads the persisted workspace locale. The voice widget labels use that interface locale while its speech-language selector remains independent. The backend uses the transcript or explicit speech locale for language interpretation and response. Reminder edits are client-side and only feed the approved sharing URL. No expanded financial model or table migration is required for these refinements.

@@ -57,7 +57,7 @@ def run(context):
         return check(response, status)
 
     dialog = page.get_by_role("dialog", name="LedgR Floating Voice Copilot")
-    editable = dialog.locator("textarea")
+    editable = dialog.locator("textarea[data-voice-transcript]")
     confirm_button = dialog.get_by_role("button", name="Confirm & Save")
     send_button = dialog.get_by_role("button", name="Send transcript")
 
@@ -86,7 +86,7 @@ def run(context):
 
     open_voice()
     assert "Wispr Flow" in dialog.inner_text()
-    sample = "రమేష్ అన్న, bill ₹500, ₹200 cash, ₹200 UPI, మిగతాది ఉధార్."
+    sample = "రమేష్ అన్న, bill five hundred, two hundred cash, two hundred UPI, మిగతాది ఉధార్."
     page.route(DRAFT, lambda route: route.abort("internetdisconnected"))
     page.keyboard.insert_text(sample)
     send_button.click()
@@ -126,7 +126,7 @@ def run(context):
         route.abort("internetdisconnected")
 
     page.route(CONFIRM, lose_confirmation)
-    editable.fill("Save చెయ్యి.")
+    editable.fill("సరే, save చెయ్యి.")
     send_button.click()
     expect(dialog.get_by_role("button", name="Retry Confirmation")).to_be_visible()
     expect(dialog.get_by_text("Transaction Saved", exact=True)).not_to_be_visible()
@@ -181,6 +181,10 @@ def run(context):
     assert query["data"]["sales_paise"] == 50000
     expect(dialog.get_by_text("No te-IN speech voice available", exact=False)).to_be_visible()
     assert page.evaluate("window.testUtterances.length") == before
+    upi = submit("UPI payments", status=200)
+    assert upi["data"]["upi_collected_paise"] == 20000
+    expect(dialog.get_by_text("UPI payments recorded are 200 rupees.", exact=True).first).to_be_visible()
+    assert submit("Total expenses", status=200)["data"]["expenses_paise"] == 0
 
     credit = submit("రమేష్ ఎంత ఇవ్వాలి?", status=200)
     assert credit["data"]["customer"]["outstanding_paise"] == 5000
@@ -232,6 +236,37 @@ def run(context):
     english = submit("Sale ₹19.25 cash")
     assert english["cash_paise"] == 1925 and english["speech"]["locale"] == "en-IN"
     assert submit("Cancel draft", turns, 200)["status"] == "cancelled"
+    shopping = submit("Two hundred shopping చేశాడు. Hundred cash ఇచ్చాడు. Hundred UPI చేశాడు.")
+    assert shopping["intent"] == "sale"
+    assert [shopping[key] for key in ("total_paise", "cash_paise", "upi_paise", "credit_paise")] == [20000, 10000, 10000, 0]
+    preview_amounts = dialog.get_by_text("Total Amount", exact=True).locator("..").locator("..")
+    for label, amount in (("Total Amount", "₹200"), ("Cash", "₹100"), ("UPI", "₹100"), ("Credit", "₹0")):
+        expect(preview_amounts.get_by_text(label, exact=True).locator("..").locator("..")).to_contain_text(amount)
+    assert submit("Cancel draft", turns, 200)["status"] == "cancelled"
+    billed = submit("రమేష్ billed five hundred, and he paid two hundred in cash. The rest is ఉధార్.")
+    assert (billed["total_paise"], billed["cash_paise"], billed["credit_paise"]) == (50000, 20000, 30000)
+    expect(dialog.get_by_text("Total Amount", exact=True).locator("..")).to_contain_text("₹500")
+    expect(dialog.get_by_text("Credit", exact=True).locator("../..")).to_contain_text("₹300")
+    assert submit("Cancel draft", turns, 200)["status"] == "cancelled"
+    new_customer = submit("ప్రియా billed five hundred, and he paid two hundred in cash. The rest is ఉధార్.")
+    assert new_customer["suggested_customer_name"] == "ప్రియా"
+    expect(dialog.get_by_label("New customer name")).to_have_value("ప్రియా")
+    expect(confirm_button).to_be_disabled()
+    with page.expect_response(lambda response: turns.search(response.url)) as attached:
+        dialog.get_by_role("button", name="Add customer to draft").click()
+    assert check(attached.value)["customer_name"] == "ప్రియా"
+    expect(confirm_button).to_be_enabled()
+    assert submit("Cancel draft", turns, 200)["status"] == "cancelled"
+    walk_in = submit("Walk-in customer billed five hundred and paid five hundred in cash")
+    assert walk_in["customer_id"] is None
+    expect(dialog.get_by_text("Walk-in customer", exact=True)).to_be_visible()
+    expect(dialog.get_by_role("button", name="Add customer to draft")).to_have_count(0)
+    expect(confirm_button).to_be_enabled()
+    assert submit("Cancel draft", turns, 200)["status"] == "cancelled"
+    inferred = submit("दो सौ cash और तीन सौ UPI.")
+    assert inferred["total_inferred"] and inferred["total_paise"] == 50000
+    expect(dialog.get_by_text("Total calculated from cash and UPI.", exact=False)).to_be_visible()
+    assert submit("Cancel draft", turns, 200)["status"] == "cancelled"
     assert len(call("/transactions")["items"]) == 2
 
     if args.restart:
@@ -245,8 +280,150 @@ def run(context):
         metric("Outstanding Credit", "₹50")
         assert len(call("/transactions")["items"]) == 2
 
+    if not dialog.is_visible():
+        open_voice()
+    options = submit("Reverse last transaction", status=200)
+    assert options["intent"] == "reversal_options"
+    dialog.get_by_role("button", name=re.compile(r"^Repayment ·")).click()
+    expect(dialog.get_by_text("Customer credit increases by ₹50.", exact=True)).to_be_visible()
+    dialog.get_by_role("button", name="Confirm reversal").click()
+    expect(dialog.get_by_text("Transaction reversed.", exact=True)).to_be_visible()
+    metric("Outstanding Credit", "₹100")
+    page.goto(base + "/reconciliation")
+    expect(page.get_by_role("heading", name="Simulated SMS reconciliation")).to_be_visible()
+    page.get_by_label("Synthetic SMS").fill("INR 200 credited via UPI Ref TEST-200001")
+    page.get_by_role("button", name="Add simulated SMS").click()
+    expect(page.get_by_text(re.compile(r"^Simulated match ·"))).to_be_visible()
+    assert call("/dashboard")["upi_pending_paise"] == 20000
+    page.goto(base + "/inventory")
+    page.get_by_role("button", name="Sugar", exact=True).click()
+    page.get_by_label("Low-stock threshold (g)").fill("600")
+    page.get_by_role("button", name="Enable stock tracking").click()
+    expect(page.get_by_role("button", name="Save inventory settings")).to_be_visible()
+    open_voice()
+    adjustment = submit("Add stock అర కిలో sugar", status=200)
+    assert adjustment["data"]["stock_adjustment"]["delta"] == 500
+    dialog.get_by_role("button", name="Confirm stock change").click()
+    expect(dialog.get_by_text("Stock updated.", exact=True)).to_be_visible()
+    low = submit("Which products are low in stock?", status=200)
+    assert low["data"]["inventory"][0]["quantity"] == 500
+    expect(dialog.get_by_text("Sugar · 500 g remaining", exact=True)).to_be_visible()
+    options = submit("Payment reminder", status=200)
+    assert options["candidate_customers"][0]["display_name"] == "Ramesh"
+    with page.expect_response(lambda response: DRAFT.search(response.url) and response.request.method == "POST") as reminder_reply:
+        dialog.get_by_role("button", name="Ramesh", exact=True).click()
+    reminder = check(reminder_reply.value)
+    assert "₹100" in reminder["data"]["reminder_text"]
+    reminder_input = dialog.get_by_label("Reminder preview", exact=True)
+    expect(reminder_input).to_be_visible()
+    reminder_input.fill("Please pay ₹100 when convenient.")
+    approval_link = dialog.get_by_role("link", name="Approve and open WhatsApp")
+    expect(approval_link).to_have_attribute("href", re.compile(r"^https://wa\.me/\?text=.+%E2%82%B9100"))
+    workspace = call("/auth/session")["business_id"]
+    page.evaluate("() => { indexedDB.open = () => { throw new Error('Test storage blocked'); }; }")
+    editable.fill("Sale 10 cash")
+    page.wait_for_function(
+        "id => JSON.parse(localStorage.getItem('ledgr_voice_state_' + id) || '{}').transcriptText === 'Sale 10 cash'",
+        arg=workspace,
+    )
+    page.reload()
+    open_voice()
+    expect(editable).to_have_value("Sale 10 cash")
+    roman = submit("Aaj ki bikri kitni?", status=200)
+    assert roman["speech"]["locale"] == "hi-IN"
+    language = dialog.get_by_label("Preferred speech language")
+    language.select_option("hi-IN")
+    expect(dialog.get_by_role("button", name="Focus & Dictate")).to_be_visible()
+    language.select_option("te-IN")
+    editable.fill("Sale rendu vandalu cash")
+    with page.expect_response(lambda response: DRAFT.search(response.url) and response.request.method == "POST") as regional:
+        dialog.get_by_role("button", name="Send transcript").click()
+    preview = check(regional.value, 201)
+    assert preview["total_paise"] == 20000 and preview["speech"]["locale"] == "te-IN"
+    expect(dialog.get_by_role("button", name="Confirm & Save")).to_be_enabled()
+    dialog.get_by_role("button", name="Cancel", exact=True).click()
     assert not page_errors, page_errors
     print(f"Browser acceptance passed at {page.viewport_size}. Verified two posted receipts and zero duplicate sales.")
+
+
+def run_submission_smoke(context):
+    page = context.new_page()
+    page.goto(base)
+    page.get_by_role("button", name="Load Sample Shop Data").click()
+    expect(page.get_by_text("Total Sales", exact=True)).to_be_visible()
+    session = check(context.request.get(base + "/api/v1/auth/session"))
+    dashboard = check(context.request.get(base + "/api/v1/dashboard"))
+    assert dashboard["outstanding_paise"] == 7500
+
+    expect(page.get_by_role("link", name="Recent Transactions")).to_be_visible()
+    expect(page.get_by_role("link", name="Low stock")).to_be_visible()
+    expect(page.get_by_text("Sugar", exact=True)).to_be_visible()
+    customer = check(context.request.get(base + "/api/v1/customers?q=Ramesh"))["items"][0]
+    page.goto(base + "/customers/" + customer["id"])
+    page.get_by_label("Customer name", exact=True).fill("Ramesh Kumar")
+    page.get_by_role("button", name="Save customer name").click()
+    expect(page.get_by_role("heading", name="Ramesh Kumar")).to_be_visible()
+    page.get_by_label("Customer name", exact=True).fill("Ramesh")
+    page.get_by_role("button", name="Save customer name").click()
+    expect(page.get_by_role("heading", name="Ramesh", exact=True)).to_be_visible()
+
+    page.goto(base + "/inventory")
+    search = page.get_by_role("searchbox", name="Search inventory")
+    search.fill("చక్కెర")
+    search.press("Enter")
+    expect(page.get_by_role("button", name="Sugar", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Rice", exact=True)).to_have_count(0)
+
+    page.goto(base + "/settings")
+    page.get_by_label("Business name").fill("Sample Kirana")
+    page.get_by_label("Preferred language").select_option("hi")
+    page.get_by_role("button", name="Save profile").click()
+    expect(page.get_by_role("status")).to_have_text("प्रोफ़ाइल सहेजी गई।")
+    with page.expect_download() as download:
+        page.get_by_role("button", name="दुकान का डेटा डाउनलोड करें (JSON)").click()
+    assert download.value.suggested_filename == "ledgr-workspace.json"
+    assert "Sample Kirana" in download.value.path().read_text(encoding="utf8")
+    expect(page.locator("html")).to_have_attribute("lang", "hi")
+    page.get_by_label("इंटरफ़ेस की भाषा").select_option("en")
+    page.get_by_role("button", name="प्रोफ़ाइल सहेजें").click()
+    expect(page.locator("html")).to_have_attribute("lang", "en")
+
+    page.goto(base + "/transactions")
+    page.get_by_role("button", name=re.compile(r"^Expense")).click()
+    receipt = page.get_by_role("dialog", name="Transaction Receipt")
+    receipt.get_by_role("button", name="Review reversal").click()
+    expect(receipt.get_by_text("Cash increases by ₹120.")).to_be_visible()
+    receipt.get_by_role("button", name="Confirm reversal").click()
+    expect(receipt.get_by_text(re.compile(r"^Reversed"))).to_be_visible()
+
+    page.goto(base + "/inventory")
+    page.get_by_role("button", name="Sugar", exact=True).click()
+    expect(page.get_by_label("Selling price (₹ per kg)")).to_have_value("50")
+    page.get_by_label("Selling price (₹ per kg)").fill("60")
+    with page.expect_response(lambda response: response.url.endswith("/settings") and response.request.method == "PUT") as saved:
+        page.get_by_role("button", name="Save inventory settings").click()
+    assert check(saved.value)["unit_price_paise"] == 6
+
+    page.goto(base + "/dashboard")
+    page.get_by_role("button", name="Open Voice Copilot (drag to move)").click()
+    dialog = page.get_by_role("dialog", name="LedgR Floating Voice Copilot")
+    dialog.locator("textarea[data-voice-transcript]").fill("Repayment ₹25 cash")
+    dialog.get_by_role("button", name="Send transcript").click()
+    expect(dialog.get_by_label("Search existing customers")).to_be_visible()
+    dialog.get_by_label("Search existing customers").fill("Ramesh")
+    dialog.get_by_role("button", name="Ramesh", exact=True).click()
+    expect(dialog.get_by_role("button", name="Confirm & Save")).to_be_enabled()
+
+    page.goto(base + "/dashboard")
+    page.once("dialog", lambda prompt: prompt.dismiss())
+    page.get_by_role("button", name="Reset demo workspace").click()
+    assert check(context.request.get(base + "/api/v1/auth/session"))["business_id"] == session["business_id"]
+    page.once("dialog", lambda prompt: prompt.accept())
+    with page.expect_response("**/api/v1/auth/demo/reset") as reset:
+        page.get_by_role("button", name="Reset demo workspace").click()
+    assert check(reset.value, 201)["business_id"] != session["business_id"]
+    assert check(context.request.get(base + "/api/v1/transactions"))["items"] == []
+    print(f"Sample data, profile and export, receipt reversal, inventory pricing, repayment picker and demo reset passed at {page.viewport_size}.")
 
 
 with sync_playwright() as playwright:
@@ -254,4 +431,6 @@ with sync_playwright() as playwright:
     run(browser.new_context(viewport={"width": 1280, "height": 800}))
     if not args.baseline:
         run(browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True))
+    if not args.baseline:
+        run_submission_smoke(browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True))
     browser.close()

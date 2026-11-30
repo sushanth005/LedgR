@@ -1,6 +1,10 @@
+import { useId, useState } from "react";
+import { useInterfaceLanguage } from "@/lib/interfaceLanguage";
 import { TrendingUp, Users, Package, Receipt as ReceiptIcon, Volume2 } from "lucide-react";
 import { formatPaiseShort, formatQuantity, formatDateTime, kindLabel } from "@/lib/utils";
 import type { Inquiry } from "@/types";
+import { ReversalCard } from "./ReversalCard";
+import { StockApproval } from "./StockApproval";
 
 interface InquiryCardProps {
   inquiry: Inquiry;
@@ -12,6 +16,7 @@ export function InquiryCard({ inquiry, onSelectQueryCandidate, onReplaySpeech }:
   const data = inquiry.data;
   const speechText = inquiry.speech?.text || inquiry.message;
   const speechLocale = inquiry.speech?.locale || "en-IN";
+  const reversal = inquiry.intent === "reversal_options";
 
   return (
     <div className="rounded-xl bg-navy-50/85 border border-navy-200 p-3.5 space-y-3">
@@ -60,6 +65,16 @@ export function InquiryCard({ inquiry, onSelectQueryCandidate, onReplaySpeech }:
             </button>
           ))}
         </div>
+      )}
+
+      {reversal && <ReversalCard transactions={data?.transactions ?? []} />}
+      {data?.inventory?.map((item) => <p key={item.id}>
+        {item.display_name} · {formatQuantity(item.quantity, item.unit)} remaining
+      </p>)}
+      {data?.stock_adjustment && <StockApproval key={JSON.stringify(data.stock_adjustment)}
+        product={data.stock_adjustment.product} delta={data.stock_adjustment.delta} />}
+      {data?.reminder_text && (
+        <ReminderPreview key={data.reminder_text} original={data.reminder_text} />
       )}
 
       {/* Structured Query Data */}
@@ -126,7 +141,7 @@ export function InquiryCard({ inquiry, onSelectQueryCandidate, onReplaySpeech }:
         </div>
       )}
 
-      {data?.transactions && (
+      {data?.transactions && !reversal && (
         <div className="bg-white rounded-lg p-2.5 border border-navy-100 space-y-1.5">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-navy-700">
             <ReceiptIcon className="w-3.5 h-3.5 text-navy-600" />
@@ -182,6 +197,30 @@ export function InquiryCard({ inquiry, onSelectQueryCandidate, onReplaySpeech }:
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+
+function ReminderPreview({ original }: { original: string }) {
+  const { label } = useInterfaceLanguage();
+  const [message, setMessage] = useState(original);
+  const inputId = useId();
+  const text = message.trim();
+
+  return (
+    <div className="space-y-2 rounded-lg bg-white p-3">
+      <label htmlFor={inputId} className="block text-sm font-semibold">{label("Reminder preview")}</label>
+      <textarea id={inputId} value={message} maxLength={1000} rows={4}
+        onChange={(event) => setMessage(event.target.value)}
+        className="mt-1 block w-full rounded-lg border border-navy-200 p-2 font-normal" />
+      {text && (
+        <a href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noopener noreferrer"
+          className="inline-flex min-h-11 items-center rounded-lg bg-emerald-700 px-3 text-white">
+          {label("Approve and open WhatsApp")}
+        </a>
+      )}
+      <p className="text-xs text-navy-600">Choose a contact and send the message in WhatsApp.</p>
     </div>
   );
 }

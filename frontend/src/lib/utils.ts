@@ -109,12 +109,12 @@ export function normalizeTranscript(text: string): string {
 const APPROVAL_PHRASES = new Set(
   [
     "confirm", "yes", "yes confirm", "save", "save it", "approve",
-    "సరే", "save చెయ్యి", "save చేయి", "సేవ్ చెయ్యి", "సేవ్ చేయి", "అవును",
+    "సరే", "సరే save చెయ్యి", "సరే save చేయి", "sare save cheyyi", "save చెయ్యి", "save చేయి", "సేవ్ చెయ్యి", "సేవ్ చేయి", "అవును",
     "हाँ", "हां", "हाँ सेव करो", "हां सेव करो", "सेव करो", "पुष्टि करो",
   ].map(normalizeTranscript),
 );
 
 /** Check if transcript is an explicit affirmative confirmation command */
 export function isExplicitApprovalPhrase(text: string): boolean {
-  return APPROVAL_PHRASES.has(normalizeTranscript(text));
+  return !/[?？؟]/u.test(text) && APPROVAL_PHRASES.has(normalizeTranscript(text));
 }

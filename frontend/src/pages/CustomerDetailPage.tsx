@@ -1,3 +1,4 @@
+import { useInterfaceLanguage } from "@/lib/interfaceLanguage";
 import React from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Mic, User, Package } from "lucide-react";
@@ -33,6 +34,7 @@ function TxCard({ tx }: { tx: Receipt }) {
           >
             {kindLabel(tx.kind)}
           </span>
+          {tx.reversed_at && <span className="text-xs font-semibold text-amber-800">Reversed</span>}
           {tx.product && (
             <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
               <Package className="w-3 h-3 text-emerald-600" />
@@ -51,7 +53,7 @@ function TxCard({ tx }: { tx: Receipt }) {
           <span>Cash {formatPaiseShort(cashPayment.amount_paise)}</span>
         )}
         {upiPayment && (
-          <span>UPI {formatPaiseShort(upiPayment.amount_paise)}</span>
+          <span>UPI {formatPaiseShort(upiPayment.amount_paise)}{upiPayment.verification_status === "pending_verification" ? " (pending)" : ""}</span>
         )}
         {tx.credit_paise > 0 && (
           <span className="text-amber-600 font-medium">
@@ -73,6 +75,7 @@ function TxCard({ tx }: { tx: Receipt }) {
 /* ------------------------------------------------------------------ */
 
 export function CustomerDetailPage() {
+  const { label } = useInterfaceLanguage();
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
   const { refreshVersion, openVoice } = useWorkspace();
@@ -81,6 +84,26 @@ export function CustomerDetailPage() {
     () => api.getCustomer(id!),
     [id, refreshVersion],
   );
+
+  const [renameError, setRenameError] = React.useState("");
+  const [renaming, setRenaming] = React.useState(false);
+  const [aliasStatus, setAliasStatus] = React.useState("");
+  const [savingAlias, setSavingAlias] = React.useState(false);
+  async function addAlias(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const alias = String(new FormData(event.currentTarget).get("alias") ?? "").trim();
+    if (!id || !alias) return;
+    setAliasStatus("");
+    setSavingAlias(true);
+    try {
+      await api.addCustomerAlias(id, alias);
+      refetch();
+    } catch (error) {
+      setAliasStatus(error instanceof Error ? error.message : "Could not confirm alias.");
+    } finally {
+      setSavingAlias(false);
+    }
+  }
 
   /* ---- Loading ---- */
   if (loading) {
@@ -148,6 +171,30 @@ export function CustomerDetailPage() {
           )}
         </section>
 
+        <form className="flex flex-wrap items-end gap-2" onSubmit={async (event) => {
+          event.preventDefault();
+          const name = String(new FormData(event.currentTarget).get("name")).trim();
+          setRenameError("");
+          setRenaming(true);
+          try {
+            await api.renameCustomer(customer.id, name);
+            refetch();
+          } catch (error) {
+            setRenameError(error instanceof Error ? error.message : "Could not save customer name.");
+          } finally {
+            setRenaming(false);
+          }
+        }}>
+          <label className="grid min-w-0 flex-1 text-sm font-semibold">{label("Customer name")}
+            <input name="name" key={customer.display_name} defaultValue={customer.display_name}
+              required maxLength={100} className="min-h-11 w-full min-w-0 rounded-lg border bg-white px-3" />
+          </label>
+          <button type="submit" disabled={renaming} className="min-h-11 rounded-lg bg-navy-900 px-3 text-white">
+            {label("Save customer name")}
+          </button>
+          {renameError && <p role="alert" className="w-full text-sm text-red-700">{renameError}</p>}
+        </form>
+
         {/* Record Repayment action */}
         {hasBalance && (
           <button
@@ -156,9 +203,26 @@ export function CustomerDetailPage() {
             className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-3 text-base font-semibold text-white shadow-sm active:scale-95 transition-transform"
           >
             <Mic className="h-5 w-5" />
-            Record Repayment
+            {label("Record Repayment")}
           </button>
         )}
+
+        {hasBalance && (
+          <button type="button" onClick={() => openVoice(`Payment reminder for ${customer.display_name}`)}
+            className="min-h-[44px] rounded-lg bg-white px-4 text-sm font-semibold text-slate-800">
+            Preview payment reminder
+          </button>
+        )}
+        <form onSubmit={addAlias} className="flex flex-wrap items-end gap-2">
+          <label className="text-sm font-semibold">
+            Customer alias
+            <input name="alias" required maxLength={100} className="block min-h-[44px] rounded-lg border px-3"/>
+          </label>
+          <button type="submit" disabled={savingAlias} className="min-h-[44px] rounded-lg bg-white px-3 text-sm">
+            Confirm alias
+          </button>
+          {aliasStatus && <p role="alert" className="text-sm">{aliasStatus}</p>}
+        </form>
 
         {/* Aliases */}
         {customer.aliases.length > 0 && (
@@ -182,7 +246,7 @@ export function CustomerDetailPage() {
         {/* Recent transactions */}
         <section>
           <h2 className="mb-3 text-sm font-semibold text-[#102a43]">
-            Recent Transactions
+            {label("Recent Transactions")}
           </h2>
           {customer.recent_transactions.length === 0 ? (
             <div className="flex flex-col items-center gap-2 py-8 text-center">

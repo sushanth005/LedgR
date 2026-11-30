@@ -8,6 +8,7 @@ from sqlalchemy import insert, select
 
 from .common import Input, Problem, identity, normalized, now, uid
 from .database import write
+from .number_normalization import AMOUNT, GROUPING, UNITS
 from .product_schema import product_names, products
 from .schema import MAX_PAISE
 
@@ -27,6 +28,10 @@ def create_product(connection, business_id, data):
     names = {normalized(label): label for label in [*data.aliases, data.display_name]}
     if "" in names:
         raise Problem(422, "invalid_product_name", "Enter names containing letters or numbers.")
+    if any(normalized(name) == normalized(data.display_name) for name in connection.scalars(
+        select(products.c.display_name).where(products.c.business_id == business_id)
+    )):
+        raise Problem(409, "product_name_in_use", "That product name already exists.")
     product = dict(id=uid(), display_name=data.display_name, unit=data.unit, unit_price_paise=data.unit_price_paise)
     connection.execute(insert(products).values(business_id=business_id, created_at=now(), **product))
     connection.execute(insert(product_names), [
@@ -69,19 +74,12 @@ def match_products(connection, business_id, text):
     ).order_by(products.c.display_name, products.c.id)).mappings()]
 
 
-UNITS = {
-    "kg": ("g", 1000), "kilo": ("g", 1000), "కిలో": ("g", 1000), "किलो": ("g", 1000),
-    "g": ("g", 1), "grams": ("g", 1), "గ్రాములు": ("g", 1), "ग्राम": ("g", 1),
-    "l": ("ml", 1000), "litre": ("ml", 1000), "లీటర్": ("ml", 1000), "लीटर": ("ml", 1000),
-    "ml": ("ml", 1), "pieces": ("count", 1), "piece": ("count", 1), "pcs": ("count", 1),
-    "ముక్కలు": ("count", 1), "पीस": ("count", 1),
-}
 REGIONAL = {
     "పావు": "0.25", "అర": "0.5", "డేఢ్": "1.5", "సవా": "1.25",
     "पाव": "0.25", "आधा": "0.5", "डेढ़": "1.5", "सवा": "1.25",
 }
 QUANTITY = re.compile(
-    r"(?<![\w.])([+\-−]?\d+(?:\.\d+)?|" + "|".join(REGIONAL)
+    rf"(?<![\w./])(?<!\d,)([+\-−]?{AMOUNT}|" + "|".join(REGIONAL)
     + r")\s*(" + "|".join(sorted(UNITS, key=len, reverse=True)) + r")(?=\s|[,;.!?।]|$)"
 )
 
@@ -98,7 +96,10 @@ def extract_quantity(text):
     unit, multiplier = UNITS[unit_name]
     if len(number) > 15:
         return None, money_text, True
-    value = Decimal(REGIONAL.get(number, number.replace("−", "-"))) * multiplier
+    number = REGIONAL.get(number, number.replace("−", "-"))
+    if not GROUPING.fullmatch(number.lstrip("+-").partition(".")[0]):
+        return None, money_text, True
+    value = Decimal(number.replace(",", "")) * multiplier
     if not 0 < value <= 10**9 or value != value.to_integral_value():
         return None, money_text, True
     return {"quantity": int(value), "unit": unit}, money_text, False

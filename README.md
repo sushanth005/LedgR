@@ -1,28 +1,40 @@
 # LedgR
 
-Your Shop. Your Voice. Your Ledger.
+LedgR is a voice-first ledger for small Indian shops. Dictate or type an English, Telugu, Hindi, or mixed-language sale, expense, or repayment. Review the proposed amounts and customer before saving.
 
-The Round 2 backend supports an isolated demo, customer records, confirmed transaction drafts and ledger reports. Start with [PROJECT_STATE.md](PROJECT_STATE.md) for implementation status and the next task.
+## Run locally
 
-## Local scaffold
-
-With a running Docker engine and Compose, run:
+With Docker and Compose running, use:
 
 ```sh
-docker compose config --quiet
 docker compose up --build
 ```
 
-Open [the frontend scaffold](http://localhost:3000), check [storage health](http://localhost:3000/api/health), and try the backend through [Swagger UI](http://localhost:3000/api/docs). The site is bound to localhost. First build needs access to public image and package registries. Startup migrates SQLite automatically and requires no API keys or .env file.
+Open [LedgR](http://localhost:3000). **Try Demo** opens a fresh ledger with a sample catalogue. **Load Sample Shop Data** opens a separate demo with synthetic sales, repayments, inventory and simulated SMS evidence. The first build downloads public dependencies. Startup requires no API keys or .env file.
 
-Run `docker compose logs frontend backend` for diagnostics and `docker compose down` to stop. The ledger volume is retained by normal shutdown. Follow [the API reference](docs/API_REFERENCE.md) for payloads.
+To try a split sale, open the Voice Copilot and type or dictate “Ramesh bill five hundred, two hundred cash, two hundred UPI, remaining credit.” Check the ₹500 preview and choose **Confirm & Save**. Wispr Flow enters text into the focused field through its desktop dictation workflow. Typing or pasting works independently. See [the demo script](docs/DEMO_SCRIPT.md).
 
-## Backend tests
+SQLite migrations run at startup. Normal `docker compose down` retains the ledger volume. The HTTP listener binds to localhost. See [Security](docs/SECURITY.md) for an optional HTTPS deployment setting.
 
-From the repository root, with Python 3.13 or 3.14 in an activated virtual environment:
+## Verify
 
 ```sh
 cd backend
 python -m pip install -r requirements-test.txt
-python -m unittest discover -s tests -v
+python -m unittest discover -s tests
 ```
+
+- [API reference](docs/API_REFERENCE.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Accounting](docs/ACCOUNTING.md)
+- [Dependencies](docs/DEPENDENCIES.md)
+- [Test report](docs/TEST_REPORT.md)
+- [Release status](PROJECT_STATE.md)
+
+## Interface and voice language
+
+Choose English, Telugu or Hindi under Settings. The selected interface language follows the workspace across browser refreshes. The copilot's separate speech-language selector controls interpretation and spoken response. Some secondary interface copy remains English. [Product audit and readiness](docs/FINAL_READINESS.md)
+
+## Feature completion follow-up
+
+Customer profiles support editing the display name. The existing customer identity, balance, confirmed aliases and recorded transactions are preserved. Inventory can be searched by product name or a regional alias. Dashboard shows recent transactions for the selected dates and current low-stock products. See the existing feature matrix for capabilities still limited or deferred.
