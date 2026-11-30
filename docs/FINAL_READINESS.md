@@ -27,3 +27,7 @@ Follow docs/DEMO_SCRIPT.md with a signed-in Wispr Flow device and log the exact 
 Added customer name editing with registry-level alias collision handling, shop-scoped product/alias inventory search, and database-backed recent transaction and low-stock dashboard cards. The existing transaction route and stock levels remain authoritative. Chart axes and primary dashboard actions now use the selected interface labels. These additions require no migrations or new dependencies. Phone editing, product metadata editing, SKU/barcodes, richer assistant follow-ups, historical analytics and advance accounting remain deferred. Full interface translation remains partial.
 
 Financial and backend regression evidence is recorded in REGRESSION_REPORT.md. Simulated evidence validation rejects unrelated payment rails and incomplete references. The device and submission gates above remain open.
+
+## Final Docker and submission status
+
+**NOT_READY.** Standard port 3000 and the isolated source-only clean build, zero-key startup and non-deleting persistence checks passed. The GitHub repository is public, and its anonymous main revision still precedes the verified candidate. Signed-in Wispr Flow dictation, audible regional voices, publication and the demo video remain open. See RELEASE_REPORT.md for the exact commands, pitch disclosures and evidence.

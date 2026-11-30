@@ -201,3 +201,13 @@ The simulated SMS importer could match non-UPI credit and could store NUMBER fro
 62 backend tests, TypeScript, the production build, keyless Compose and desktop/mobile Edge passed. The exact typed-transcript scenario posted two balanced transactions and verified ₹500 revenue, ₹270 cash, ₹200 recorded/pending UPI and ₹30 outstanding. Existing isolated volumes were retained. See docs/REGRESSION_REPORT.md for the red/green test history.
 
 Next, do the device gate in docs/DEMO_SCRIPT.md, enter observed outcomes in docs/TEST_REPORT.md and run the clean-source Docker submission checks. Backend command is `python -m unittest discover -s tests` from backend and expects 62 passes. Browser command and Python 3.14 dependency are in docs/REGRESSION_REPORT.md and docs/TEST_REPORT.md. Feature development remains frozen.
+
+## Final release verification
+
+Preparing a source-only candidate from the current local HEAD. The release check will rebuild with lockfile-based frontend dependencies, use a separate Compose project and new SQLite volume, and leave the merchant stack and volume intact.
+
+### Release verification handover
+
+The local release candidate is based on main at 5e844ea with release docs and the frontend npm ci Dockerfile in the working tree. Verified a tracked-source archive plus the Dockerfile overlay, no .env or installed local dependencies, a full registry/no-cache build, and automatic plain-up image creation in a second isolated project. Isolated Edge and full volume persistence passed. The merchant stack on port 3000 remains healthy, and isolated volumes were retained without containers running.
+
+**NOT_READY** for submission. Anonymous GitHub verified public main at b0c740e, older than the local candidate. Use the precise staging, commit, normal push and anonymous post-check commands in docs/RELEASE_REPORT.md. Run docs/DEMO_SCRIPT.md on a supported signed-in Wispr device and record both regional speech outcomes in docs/TEST_REPORT.md. Verify the public/unlisted video and organiser originality criteria. After publication, run `git clone https://github.com/sushanth005/LedgR.git` into an empty location and `docker compose up` from the clone. Expect LedgR and a healthy API on 3000 when that port is free. Keep optional feature work frozen.

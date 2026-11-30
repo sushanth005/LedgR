@@ -188,3 +188,7 @@ After the final CSS change, refreshed all 32 Edge screenshots. Dashboard, Invent
 ## Final financial and full-stack regression
 
 See REGRESSION_REPORT.md for commands, observed initial failures and successful reruns. Final result: 62 backend tests passed. TypeScript, Vite production build, Compose configuration and health, and both Edge viewports passed. The exact typed-transcript flow verified two balanced audited receipts and ₹30 credit remaining, with ₹500 revenue, ₹270 cash and ₹200 pending UPI. The browser test retries confirmation after a lost reply and verifies persistent receipts after container recreation. This test does not exercise microphone capture, audible regional TTS, bank settlement or WhatsApp delivery.
+
+## Clean-source Docker release acceptance
+
+See RELEASE_REPORT.md for the full command and result matrix. `docker compose config --quiet`, no-cache dependency build, plain Compose auto-build, API health, down/up with retained volume, 62 backend tests and TypeScript passed. Edge passed at 1280×800 and 390×844 against the isolated clean source. Route/language screenshots, synthetic login, exact multilingual ₹500 sale with pending UPI and ₹20 repayment also passed. Standard port 3000 rendered LedgR in both viewports. The isolated ₹50 test receipt and all compared export tables and metrics survived container replacement. Live Wispr microphone and audible regional speech remain NOT_RUN. No public candidate push or demo submission was performed.

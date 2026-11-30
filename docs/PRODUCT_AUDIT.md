@@ -46,3 +46,5 @@
 Sections 1–4, 21–24, 35–43 govern scope, visual method, delivery, testing and handover. Their results are in UI_UX_AUDIT.md, MULTILINGUAL_AUDIT.md, TEST_REPORT.md and FINAL_READINESS.md. Audio/noise, native accessibility and organiser checks remain device or publication dependent.
 
 See REGRESSION_REPORT.md for the targeted financial, authorization, persistence and multilingual rerun. Simulated reconciliation now rejects non-UPI credits and missing material reference values before storing evidence. No feature coverage counts changed.
+
+Final release review retains the same 38 capability rows and statuses. A16 now has clean-source Docker evidence with a fresh isolated volume and a non-deleting down/up test. A17 remains blocked: GitHub visibility was verified, while the public branch is older than the candidate. A06 still requires microphone verification. See RELEASE_REPORT.md.

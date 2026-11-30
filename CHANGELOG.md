@@ -197,3 +197,7 @@ Added scoped name editing and inventory alias search. Added date-scoped recent r
 ## 2026-11-30 — Final financial and full-stack regression
 
 Hardened simulated SMS ingestion against mismatched payment rails and incomplete references. Added the exact spoken-word correction workflow, balanced posting and audit assertions, full sample-workspace restart coverage, seven regional conversions and regional reminder checks. Passed 62 backend tests, TypeScript, production build and Edge desktop/mobile with isolated container recreation. Device dictation, audible regional playback and submission verification remain open.
+
+## 2026-11-30 — Clean Docker release verification
+
+Switched the frontend image to npm ci with the committed lockfile and tightened ignores for local environment files, database derivatives and new test artifacts. Passed tracked-source no-cache build, plain project auto-build, non-deleting down/up persistence and Edge desktop/mobile acceptance including exact transcript accounting. Finalised the setup and demo instructions. Verified the public remote is older than the local candidate. Live device evidence, video and publication remain open.

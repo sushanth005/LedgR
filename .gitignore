@@ -9,3 +9,13 @@ __pycache__/
 *.sqlite3-wal
 *.sqlite3-shm
 /coverage/
+.env.*
+!.env.example
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.db-wal
+*.db-shm
+/output/audit/
+/.release-check/

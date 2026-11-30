@@ -71,3 +71,5 @@ P9-PA01 (P0, TESTED locally) covers browser route inspection, core three-languag
 P9-PA03 (P1, TESTED locally) adds inventory search, scoped customer name editing and actionable dashboard summaries. Alias filtering, preserved receivables, workspace isolation and desktop/mobile Edge passed. Continue independent financial and live device verification before submission.
 
 P9-R01 (P0, TESTED locally) covers final financial and full-stack regression. Acceptance includes the exact multilingual sequence, balanced paise postings, idempotency, evidence boundaries and persistence. 62 backend tests, TypeScript, production build and both Edge viewports with restart passed. Physical device evidence stays a separate release gate.
+
+P9-D01 (P0, TESTED locally) verifies the source-only build, independent zero-key startup, clean SQLite volume, browser acceptance and non-deleting Compose down/up persistence. Source-only build, plain auto-build in a new project, port 3000 browser health, isolated down/up and exact Edge transcript runs passed. Device evidence and publication have separate acceptance gates.
